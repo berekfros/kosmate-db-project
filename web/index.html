@@ -978,9 +978,28 @@
           <span class="px-2.5 py-1 text-xs font-semibold border ${st.card}">${st.label}</span>
         </div>
 
-        <div class="grid grid-cols-2 gap-3 text-xs border-y border-ivory-200 py-3">
-          <div><div class="text-stone-500">Harga Sewa</div><div class="font-mono font-semibold text-sm mt-0.5">${fmtIDR(r.MonthlyPrice)}/bln</div></div>
-          <div><div class="text-stone-500">Tipe Kamar</div><div class="font-medium text-sm mt-0.5">${esc(r.RoomType)} · Lantai ${r.Floor}</div></div>
+        <div class="border-y border-ivory-200 py-3 space-y-2.5 text-xs">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-stone-500">Harga Sewa</span>
+                <button type="button" onclick="togglePriceEdit()" class="text-[11px] font-semibold text-orange-700 hover:underline cursor-pointer">Ubah</button>
+              </div>
+              <div class="font-mono font-semibold text-sm mt-0.5">${fmtIDR(r.MonthlyPrice)}/bln</div>
+            </div>
+            <div><div class="text-stone-500">Tipe Kamar</div><div class="font-medium text-sm mt-0.5">${esc(r.RoomType)} · Lantai ${r.Floor}</div></div>
+          </div>
+          <form id="price-edit-form" onsubmit="saveRoomPrice(event, '${r.RoomID}')" class="hidden pt-2 border-t border-ivory-200 space-y-2">
+            <div class="flex items-center gap-1.5">
+              <input id="price-edit-input" type="number" min="1" step="50000" value="${Number(r.MonthlyPrice)}" class="flex-1 min-w-0 py-1.5 px-2.5 font-mono border border-ivory-200 bg-ivory-50 focus:outline-none focus:border-amber-500" required />
+              <button type="submit" class="kos-gold-btn px-3 py-1.5 font-bold rounded-sm cursor-pointer shrink-0">Simpan</button>
+              <button type="button" onclick="togglePriceEdit(false)" class="px-2.5 py-1.5 border border-ivory-200 text-stone-600 cursor-pointer shrink-0">Batal</button>
+            </div>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-stone-600 cursor-pointer select-none">
+              <input id="price-apply-floor" type="checkbox" class="accent-amber-600" />
+              Terapkan ke semua kamar Lt.${r.Floor}
+            </label>
+          </form>
         </div>
 
         <div class="space-y-2">
@@ -1080,6 +1099,34 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ RoomID: roomId, RoomStatus: status })
       });
+      await refreshCore();
+    }
+
+    function togglePriceEdit(force) {
+      const form = document.getElementById('price-edit-form');
+      if (!form) return;
+      const show = typeof force === 'boolean' ? force : form.classList.contains('hidden');
+      form.classList.toggle('hidden', !show);
+      if (show) {
+        const inp = document.getElementById('price-edit-input');
+        inp?.focus();
+        inp?.select();
+      }
+    }
+
+    async function saveRoomPrice(e, roomId) {
+      e.preventDefault();
+      const price = Number(document.getElementById('price-edit-input').value || 0);
+      const applyFloor = Boolean(document.getElementById('price-apply-floor')?.checked);
+      const res = await (await fetch('/api/rooms/price', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ RoomID: roomId, MonthlyPrice: price, ApplyToFloor: applyFloor })
+      })).json();
+      if (!res.ok) {
+        alert(res.error || 'Gagal menyimpan harga sewa.');
+        return;
+      }
       await refreshCore();
     }
 

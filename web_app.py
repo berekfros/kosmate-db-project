@@ -758,6 +758,40 @@ class KosmateHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        if path == "/api/rooms/price":
+            try:
+                body = self.read_json()
+                room_id = body["RoomID"]
+                price = float(body["MonthlyPrice"])
+                apply_floor = bool(body.get("ApplyToFloor", False))
+                if price <= 0:
+                    raise ValueError("Harga sewa harus lebih dari 0.")
+                with get_db() as db:
+                    room = db.fetchone_dict(
+                        "SELECT RoomID, Floor FROM ROOM WHERE RoomID = ?", (room_id,)
+                    )
+                    if not room:
+                        raise ValueError("Kamar tidak ditemukan.")
+                    if apply_floor:
+                        db.execute(
+                            "UPDATE ROOM SET MonthlyPrice = ? WHERE Floor = ?",
+                            (price, room["Floor"]),
+                        )
+                        msg = f"Harga sewa semua kamar Lantai {room['Floor']} diperbarui."
+                    else:
+                        db.execute(
+                            "UPDATE ROOM SET MonthlyPrice = ? WHERE RoomID = ?",
+                            (price, room_id),
+                        )
+                        msg = "Harga sewa kamar diperbarui."
+                    db.commit()
+                self.send_json({"ok": True, "message": msg})
+            except integrity_errors() as exc:
+                self.send_json({"ok": False, "error": "Harga sewa harus lebih dari 0."}, status=400)
+            except (KeyError, ValueError) as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
         if path == "/api/rooms/status":
             try:
                 body = self.read_json()
