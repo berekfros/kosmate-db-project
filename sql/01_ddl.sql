@@ -125,6 +125,7 @@ CREATE TABLE RENT (
     StartDate     DATE           NOT NULL,
     EndDate       DATE           NOT NULL,
     BillingCycle  VARCHAR(15)    NOT NULL DEFAULT 'Bulanan',
+    BillingMonths INT            NOT NULL DEFAULT 1,
     DueDay        INT            NOT NULL DEFAULT 5,
     DepositAmount DECIMAL(12, 2) NOT NULL DEFAULT 0,
     MonthlyRate   DECIMAL(12, 2) NOT NULL,
@@ -139,7 +140,8 @@ CREATE TABLE RENT (
         ON UPDATE CASCADE
         ON DELETE RESTRICT,
     CONSTRAINT ck_rent_dates   CHECK (EndDate > StartDate),
-    CONSTRAINT ck_rent_cycle   CHECK (BillingCycle IN ('Bulanan', 'Tahunan')),
+    CONSTRAINT ck_rent_cycle          CHECK (BillingCycle IN ('Bulanan', 'Tahunan')),
+    CONSTRAINT ck_rent_billing_months CHECK (BillingMonths BETWEEN 1 AND 12),
     CONSTRAINT ck_rent_dueday  CHECK (DueDay BETWEEN 1 AND 28),
     CONSTRAINT ck_rent_deposit CHECK (DepositAmount >= 0),
     CONSTRAINT ck_rent_rate    CHECK (MonthlyRate > 0),
@@ -151,6 +153,7 @@ CREATE TABLE PAYMENT (
     PaymentID     CHAR(5)        PRIMARY KEY,
     RentID        CHAR(5)        NOT NULL,
     PaymentPeriod DATE           NOT NULL,
+    MonthsCovered INT            NOT NULL DEFAULT 1,
     DueDate       DATE           NOT NULL,
     PaymentDate   DATE,
     Amount        DECIMAL(12, 2) NOT NULL,
@@ -163,7 +166,8 @@ CREATE TABLE PAYMENT (
         REFERENCES RENT(RentID)
         ON UPDATE CASCADE
         ON DELETE RESTRICT,
-    CONSTRAINT uq_rent_period    UNIQUE (RentID, PaymentPeriod),
+    CONSTRAINT uq_rent_period            UNIQUE (RentID, PaymentPeriod),
+    CONSTRAINT ck_payment_months_covered CHECK (MonthsCovered BETWEEN 1 AND 12),
     CONSTRAINT ck_payment_amount CHECK (Amount > 0),
     CONSTRAINT ck_payment_addon  CHECK (AddonAmount >= 0),
     CONSTRAINT ck_payment_method CHECK (PaymentMethod IN ('Transfer', 'QRIS', 'Cash', 'E-Wallet')),

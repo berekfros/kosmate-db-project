@@ -294,8 +294,12 @@
                 <select id="pay-rent" class="w-full py-2 px-2.5 border border-ivory-200 bg-ivory-50" required></select>
               </div>
               <div>
-                <label for="pay-period" class="block font-medium text-stone-700 mb-1">Bulan</label>
+                <label for="pay-period" class="block font-medium text-stone-700 mb-1">Bulan Mulai</label>
                 <input id="pay-period" type="date" value="2027-01-01" class="w-full py-2 px-2.5 font-mono border border-ivory-200 bg-white" required />
+              </div>
+              <div>
+                <label for="pay-months" class="block font-medium text-stone-700 mb-1">Untuk (Bln)</label>
+                <select id="pay-months" class="w-full py-2 px-2 border border-ivory-200 bg-ivory-50 font-mono"></select>
               </div>
               <div>
                 <label for="pay-amount" class="block font-medium text-stone-700 mb-1">Sewa (Rp)</label>
@@ -326,7 +330,7 @@
                   <option value="Overdue">Nunggak</option>
                 </select>
               </div>
-              <div class="sm:col-span-2 lg:col-span-4 flex justify-end gap-2">
+              <div class="sm:col-span-2 lg:col-span-3 flex justify-end gap-2">
                 <button type="button" onclick="togglePaymentForm(false)" class="px-3.5 py-2 border border-ivory-200 text-stone-600 cursor-pointer">Batal</button>
                 <button type="submit" class="kos-gold-btn px-5 py-2 font-bold rounded-sm cursor-pointer">Simpan Tagihan</button>
               </div>
@@ -633,7 +637,7 @@
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="et-duration" class="block font-medium text-stone-700 mb-1">Durasi Sewa (maks 1 thn)</label>
+            <label for="et-duration" class="block font-medium text-stone-700 mb-1">Bayar Per (maks 1 thn)</label>
             <select id="et-duration" class="w-full py-2 px-2.5 border border-ivory-200 bg-ivory-50 font-semibold"></select>
           </div>
           <div>
@@ -641,6 +645,7 @@
             <input id="et-end" type="date" class="w-full py-2 px-2.5 font-mono border border-ivory-200 bg-white" required />
           </div>
         </div>
+        <div id="et-cycle-preview" class="font-mono text-[11px] px-2.5 py-1.5 bg-ivory-50 border border-ivory-200 text-stone-700">-</div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -717,6 +722,7 @@
     const state = {
       tab: 'home',
       today: '',
+      graceDays: 5,
       roomNotice: '',
       rooms: [],
       facilities: [],
@@ -752,12 +758,18 @@
       const clean = String(phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
       return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
     };
-    const durationOptionsHtml = (selected = 1) =>
+    const billingCycleOptionsHtml = (selected = 1) =>
       Array.from({ length: 12 }, (_, idx) => {
         const m = idx + 1;
-        const label = m === 12 ? '12 Bulan (1 Tahun)' : `${m} Bulan`;
+        const label = m === 12 ? 'Per 12 Bulan (1 Tahun)' : `Per ${m} Bulan`;
         return `<option value="${m}" ${Number(selected) === m ? 'selected' : ''}>${label}</option>`;
       }).join('');
+    const paymentPeriodLabel = (p) => {
+      const start = String(p.PaymentPeriod || '').slice(0, 7);
+      const mc = Number(p.MonthsCovered || 1);
+      if (mc > 1 && p.CoverageEnd) return `${start} s/d ${p.CoverageEnd} (${mc} bln)`;
+      return start;
+    };
     const addMonthsIso = (dateStr, months) => {
       const [y0, m0, d0] = String(dateStr).slice(0, 10).split('-').map(Number);
       if (!y0 || !m0 || !d0) return dateStr;
@@ -797,6 +809,7 @@
     async function loadDashboard() {
       const d = await (await fetch('/api/dashboard')).json();
       state.today = d.today || '';
+      state.graceDays = Number(d.grace_days ?? 5);
       document.getElementById('sidebar-kos-name').textContent = d.kos.PropertyName;
       document.getElementById('sidebar-owner').textContent = d.kos.OwnerName;
       document.getElementById('home-month-badge').textContent = d.month_label;
@@ -821,19 +834,23 @@
         ? d.attention_payments.map((p) => {
             const isPending = p.PaymentStatus === 'Pending';
             const isAwaitingVerify = isPending && Boolean(p.PaymentDate);
-            const periodLabel = String(p.PaymentPeriod || '').slice(0, 7);
-            const msg = `Halo ${p.UserName}, mengingatkan tagihan sewa Kamar #${p.RoomNumber} Kos Harmoni Malang bulan ${periodLabel} sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}). Terima kasih.`;
+            const isInGrace = Boolean(p.InGrace);
+            const periodLabel = paymentPeriodLabel(p);
+            const msg = `Halo ${p.UserName}, mengingatkan tagihan sewa Kamar #${p.RoomNumber} Kos Harmoni Malang periode ${periodLabel} sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}, toleransi ${p.GraceDays ?? state.graceDays} hari s/d ${p.GraceUntil || p.DueDate}). Terima kasih.`;
             const statusText = isAwaitingVerify
               ? 'Menunggu verifikasi transfer'
+              : isInGrace
+              ? `Toleransi ${p.LateDays}/${p.GraceDays ?? state.graceDays} hr · Batas ${p.GraceUntil}`
               : isPending
               ? `Belum bayar · Tempo ${p.DueDate}`
               : `Telat ${p.OverdueDays} hari`;
+            const covTag = Number(p.MonthsCovered || 1) > 1 ? ` · ${p.MonthsCovered} bln` : '';
             return `
               <div class="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
                   <div class="font-semibold text-stone-900">Kamar #${p.RoomNumber} · ${esc(p.UserName)}</div>
                   <div class="font-mono text-[11px] ${isPending ? 'text-amber-700' : 'text-red-700'} mt-0.5">
-                    ${statusText} · ${fmtIDR(p.TotalBill)}
+                    ${statusText}${covTag} · ${fmtIDR(p.TotalBill)}
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5">
@@ -1055,7 +1072,7 @@
           <div class="p-3 bg-ivory-100 border border-ivory-200 text-xs space-y-2">
             <div>
               <div class="font-semibold text-stone-900">${r.RentStatus === 'Booked' ? 'Calon Penghuni (Booking DP)' : 'Penghuni Aktif'}: ${esc(r.TenantName)}</div>
-              <div class="font-mono text-stone-600 mt-0.5">Periode: ${esc(r.StartDate)} s/d ${esc(r.EndDate)}${r.DurationMonths ? ` (${r.DurationMonths} bln)` : ''}</div>
+              <div class="font-mono text-stone-600 mt-0.5">Periode: ${esc(r.StartDate)} s/d ${esc(r.EndDate)}${r.BillingMonths ? ` · Bayar per ${r.BillingMonths} bln` : ''}</div>
               ${r.RentStatus === 'Booked' ? `<div class="font-mono text-sky-800 font-semibold mt-0.5">DP Masuk: ${fmtIDR(r.DepositAmount)}</div>` : ''}
             </div>
             ${state.roomNotice ? `<div class="font-mono text-[11px] px-2 py-1 border bg-emerald-50 border-emerald-200 text-emerald-800">${esc(state.roomNotice)}</div>` : ''}
@@ -1107,7 +1124,8 @@
             </div>
             <div id="bk-date-grid" class="grid grid-cols-2 gap-2">
               <div><label class="text-[10px] text-stone-500">Tanggal Masuk</label><input id="bk-start" type="date" value="${esc(state.today || '2026-12-20')}" class="w-full py-1.5 px-2 font-mono border border-ivory-200" required /></div>
-              <div><label class="text-[10px] text-stone-500">Durasi Sewa</label><select id="bk-duration" class="w-full py-1.5 px-2 border border-ivory-200 bg-white">${durationOptionsHtml(1)}</select></div>
+              <div><label class="text-[10px] text-stone-500">Bayar Per</label><select id="bk-duration" onchange="updateBookingBillPreview(${Number(r.MonthlyPrice || 0)})" class="w-full py-1.5 px-2 border border-ivory-200 bg-white">${billingCycleOptionsHtml(1)}</select></div>
+              <div id="bk-bill-preview" class="col-span-2 font-mono text-[11px] px-2 py-1 bg-ivory-50 border border-ivory-200 text-stone-700">Tagihan awal: 1 bln · ${fmtIDR(r.MonthlyPrice)}</div>
               <div id="bk-dp-wrap" class="hidden col-span-2"><label class="text-[10px] text-stone-500">DP Booking (Rp)</label><input id="bk-dp" type="number" min="1" value="500000" class="w-full py-1.5 px-2 font-mono border border-ivory-200" /></div>
             </div>
             <button id="bk-submit-btn" type="submit" class="kos-gold-btn w-full py-2 font-bold rounded-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled>Simpan Penghuni</button>
@@ -1302,11 +1320,18 @@
       btn.textContent = isBooking ? 'Simpan Booking DP' : 'Simpan Penghuni';
     }
 
+    function updateBookingBillPreview(monthlyPrice) {
+      const bm = Number(document.getElementById('bk-duration')?.value || 1);
+      const el = document.getElementById('bk-bill-preview');
+      if (!el) return;
+      el.textContent = `Tagihan awal: ${bm} bln × ${fmtIDR(monthlyPrice)} = ${fmtIDR(bm * Number(monthlyPrice || 0))}`;
+    }
+
     async function submitBooking(e, roomId) {
       e.preventDefault();
       const mode = document.getElementById('bk-mode').value;
       const start = document.getElementById('bk-start').value;
-      const duration = Number(document.getElementById('bk-duration').value || 1);
+      const billingMonths = Number(document.getElementById('bk-duration').value || 1);
       const deposit = mode === 'Booked' ? Number(document.getElementById('bk-dp').value || 0) : 0;
       const res = await (await fetch('/api/rooms/booking', {
         method: 'POST',
@@ -1323,8 +1348,8 @@
           EmergencyContactName: document.getElementById('bk-em-name').value,
           EmergencyContactPhone: document.getElementById('bk-em-phone').value,
           StartDate: start,
-          DurationMonths: duration,
-          EndDate: addMonthsIso(start, duration),
+          BillingMonths: billingMonths,
+          EndDate: addMonthsIso(start, billingMonths),
           DepositAmount: deposit
         })
       })).json();
@@ -1367,7 +1392,7 @@
       let list = state.tenants.filter((t) => {
         if (state.tenantFilter !== 'all' && t.RentStatus !== state.tenantFilter) return false;
         if (q) {
-          const hay = `${t.UserName} kamar ${t.RoomNumber} ${t.Province} ${t.City} ${t.AddressDetail} ${t.UserNumber} ${t.BillingCycle} ${t.DurationMonths} bln ${t.DurationMonths} bulan ${t.EmergencyContactName}`.toLowerCase();
+          const hay = `${t.UserName} kamar ${t.RoomNumber} ${t.Province} ${t.City} ${t.AddressDetail} ${t.UserNumber} ${t.BillingCycle} per ${t.BillingMonths} bln ${t.BillingMonths} bulan ${t.DurationMonths} bln ${t.EmergencyContactName}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1387,10 +1412,12 @@
           : t.RentStatus === 'Booked' ? 'bg-sky-50 text-sky-800 border-sky-200'
           : 'bg-stone-100 text-stone-600 border-stone-200';
         const label = t.RentStatus === 'Active' ? 'Aktif' : t.RentStatus === 'Booked' ? 'Booking DP' : 'Alumni';
-        const dur = Number(t.DurationMonths || 1);
-        const durText = dur === 12 ? '12 bln (Tahunan)' : `${dur} bln`;
-        const cycleBadge = dur === 12
+        const bm = Number(t.BillingMonths || 1);
+        const bmText = bm === 12 ? 'Per 12 bln' : bm === 1 ? 'Per bln' : `Per ${bm} bln`;
+        const cycleBadge = bm === 12
           ? 'bg-obsidian-950 text-amber-300'
+          : bm > 1
+          ? 'bg-amber-50 text-amber-900 border border-amber-300'
           : 'bg-ivory-100 text-stone-700 border border-ivory-200';
         return `
           <div class="bg-white border border-ivory-200 p-4 space-y-3 text-xs">
@@ -1406,8 +1433,8 @@
               <div><span class="text-stone-400">WA:</span> ${esc(t.UserNumber)}</div>
               <div><span class="text-stone-400">KTP:</span> ${esc(t.UserNationalID)}</div>
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-stone-400">Durasi:</span>
-                <span class="px-1.5 py-0.5 text-[10px] font-semibold ${cycleBadge}">${durText}</span>
+                <span class="text-stone-400">Bayar:</span>
+                <span class="px-1.5 py-0.5 text-[10px] font-semibold ${cycleBadge}">${bmText}</span>
                 <span class="text-stone-400">(Tgl ${t.DueDay})</span>
               </div>
               <div><span class="text-stone-400">s/d:</span> ${esc(t.EndDate)}</div>
@@ -1426,6 +1453,15 @@
       }).join('') || '<div class="md:col-span-2 bg-white border border-ivory-200 p-6 text-center text-xs text-stone-500">Penghuni tidak ditemukan.</div>';
     }
 
+    let etPrevBm = 1;
+    function updateEditCyclePreview() {
+      const bm = Number(document.getElementById('et-duration')?.value || 1);
+      const rate = Number(document.getElementById('et-rate')?.value || 0);
+      const el = document.getElementById('et-cycle-preview');
+      if (!el) return;
+      el.textContent = `Tagihan per siklus: ${bm} bln × ${fmtIDR(rate)} = ${fmtIDR(bm * rate)}`;
+    }
+
     function openEditTenant(rentId) {
       const t = state.tenants.find((x) => x.RentID === rentId);
       if (!t) return;
@@ -1434,10 +1470,12 @@
       document.getElementById('et-rent-id').value = t.RentID;
       document.getElementById('et-user-id').value = t.UserID;
       document.getElementById('et-start-date').value = t.StartDate;
-      document.getElementById('et-duration').innerHTML = durationOptionsHtml(t.DurationMonths || 1);
+      etPrevBm = Number(t.BillingMonths || 1);
+      document.getElementById('et-duration').innerHTML = billingCycleOptionsHtml(etPrevBm);
       document.getElementById('et-end').value = t.EndDate;
       document.getElementById('et-rate').value = t.MonthlyRate;
       document.getElementById('et-dueday').value = t.DueDay;
+      updateEditCyclePreview();
       document.getElementById('et-phone').value = t.UserNumber;
       const etProv = document.getElementById('et-province');
       etProv.innerHTML = provinceOptionsHtml(t.Province && t.Province !== '-' ? t.Province : '');
@@ -1456,20 +1494,32 @@
 
     document.getElementById('et-duration').addEventListener('change', (e) => {
       const start = document.getElementById('et-start-date').value;
-      if (!start) return;
-      document.getElementById('et-end').value = addMonthsIso(start, Number(e.target.value || 1));
+      const newBm = Number(e.target.value || 1);
+      if (start) {
+        const endEl = document.getElementById('et-end');
+        const oldEnd = endEl.value;
+        const matchedPrev = oldEnd === addMonthsIso(start, etPrevBm);
+        const minEnd = addMonthsIso(start, newBm);
+        if (matchedPrev || !oldEnd || oldEnd < minEnd) {
+          endEl.value = minEnd;
+        }
+      }
+      etPrevBm = newBm;
+      updateEditCyclePreview();
     });
+
+    document.getElementById('et-rate').addEventListener('input', updateEditCyclePreview);
 
     document.getElementById('edit-tenant-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const duration = Number(document.getElementById('et-duration').value || 1);
+      const billingMonths = Number(document.getElementById('et-duration').value || 1);
       const res = await (await fetch('/api/tenants/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           RentID: document.getElementById('et-rent-id').value,
           UserID: document.getElementById('et-user-id').value,
-          DurationMonths: duration,
+          BillingMonths: billingMonths,
           EndDate: document.getElementById('et-end').value,
           MonthlyRate: document.getElementById('et-rate').value,
           DueDay: document.getElementById('et-dueday').value,
@@ -1519,17 +1569,28 @@
       const data = await (await fetch('/api/payments')).json();
       state.payments = data.payments;
       state.activeRents = data.active_rents;
+      state.graceDays = Number(data.grace_days ?? state.graceDays);
 
       const sel = document.getElementById('pay-rent');
+      const monthsSel = document.getElementById('pay-months');
       sel.innerHTML = state.activeRents
         .map((r) => `<option value="${r.RentID}">Kamar #${r.RoomNumber} · ${esc(r.UserName)}</option>`)
         .join('');
-      const syncAmt = () => {
+      const syncAmt = (useRentBm = false) => {
         const cur = state.activeRents.find((r) => r.RentID === sel.value);
-        if (cur) document.getElementById('pay-amount').value = cur.MonthlyRate;
+        if (!cur) return;
+        if (useRentBm && monthsSel) {
+          monthsSel.innerHTML = Array.from({ length: 12 }, (_, i) => {
+            const m = i + 1;
+            return `<option value="${m}" ${m === Number(cur.BillingMonths || 1) ? 'selected' : ''}>${m} bln</option>`;
+          }).join('');
+        }
+        const mCount = Number(monthsSel?.value || cur.BillingMonths || 1);
+        document.getElementById('pay-amount').value = Number(cur.MonthlyRate) * mCount;
       };
-      sel.onchange = syncAmt;
-      syncAmt();
+      sel.onchange = () => syncAmt(true);
+      if (monthsSel) monthsSel.onchange = () => syncAmt(false);
+      syncAmt(true);
 
       // Populate dynamic Month filter from existing periods
       const months = Array.from(new Set(state.payments.map((p) => p.PaymentPeriod.slice(0, 7)))).sort().reverse();
@@ -1610,16 +1671,22 @@
 
       document.getElementById('payment-list').innerHTML = visible.map((p) => {
         const isAwaitingVerify = p.PaymentStatus === 'Pending' && Boolean(p.PaymentDate);
+        const isInGrace = Boolean(p.InGrace);
         const isUnpaidPending = p.PaymentStatus === 'Pending' && !p.PaymentDate;
+        const grace = p.GraceDays ?? state.graceDays;
         const badge = p.PaymentStatus === 'Paid' ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
           : isAwaitingVerify ? 'bg-amber-50 text-amber-900 border-amber-300'
+          : isInGrace ? 'bg-orange-50 text-orange-900 border-orange-300'
           : isUnpaidPending ? 'bg-stone-100 text-stone-800 border-stone-300'
           : 'bg-red-50 text-red-800 border-red-200';
         const label = p.PaymentStatus === 'Paid' ? 'Lunas'
           : isAwaitingVerify ? 'Verifikasi'
+          : isInGrace ? `Toleransi (${p.LateDays}/${grace} hr)`
           : isUnpaidPending ? 'Belum Bayar'
           : `Nunggak (${p.OverdueDays} hari)`;
-        const msg = `Halo ${p.UserName}, mengingatkan tagihan Kamar #${p.RoomNumber} bulan ${p.PaymentPeriod.slice(0,7)} sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}). Mohon segera dikonfirmasi ya. Terima kasih.`;
+        const graceMeta = isInGrace ? ` · Batas toleransi ${esc(p.GraceUntil)}` : '';
+        const periodLabel = paymentPeriodLabel(p);
+        const msg = `Halo ${p.UserName}, mengingatkan tagihan Kamar #${p.RoomNumber} periode ${periodLabel} sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}, toleransi ${grace} hari s/d ${p.GraceUntil || p.DueDate}). Mohon segera dikonfirmasi ya. Terima kasih.`;
         return `
           <div class="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div class="space-y-0.5">
@@ -1628,7 +1695,7 @@
                 <span class="font-mono text-[11px] px-2 py-0.5 border ${badge}">${label}</span>
               </div>
               <div class="font-mono text-[11px] text-stone-500">
-                Periode ${esc(p.PaymentPeriod.slice(0, 7))} · Jatuh tempo ${esc(p.DueDate)} · ${esc(p.PaymentMethod)}
+                Periode ${esc(periodLabel)} · Jatuh tempo ${esc(p.DueDate)}${graceMeta} · ${esc(p.PaymentMethod)}
                 ${p.AddonAmount > 0 ? ` · + ${fmtIDR(p.AddonAmount)} (${esc(p.AddonNote)})` : ''}
               </div>
             </div>
@@ -1705,7 +1772,7 @@
         <div class="flex justify-between"><span>No. Kuitansi</span><strong>${esc(p.PaymentID)}</strong></div>
         <div class="flex justify-between"><span>Penghuni</span><strong>${esc(p.UserName)}</strong></div>
         <div class="flex justify-between"><span>Kamar</span><strong>#${p.RoomNumber} (Lantai ${p.Floor})</strong></div>
-        <div class="flex justify-between"><span>Periode Sewa</span><span>${esc(p.PaymentPeriod.slice(0, 7))}</span></div>
+        <div class="flex justify-between"><span>Periode Sewa</span><span>${esc(paymentPeriodLabel(p))}</span></div>
         <div class="flex justify-between"><span>Tanggal Bayar</span><span>${esc(p.PaymentDate || '-')}</span></div>
         <div class="flex justify-between"><span>Metode</span><span>${esc(p.PaymentMethod)}</span></div>
         <div class="border-t border-ivory-200 pt-2 flex justify-between"><span>Sewa Kamar</span><span>${fmtIDR(p.Amount)}</span></div>
@@ -1727,6 +1794,7 @@
         body: JSON.stringify({
           RentID: document.getElementById('pay-rent').value,
           PaymentPeriod: document.getElementById('pay-period').value,
+          MonthsCovered: Number(document.getElementById('pay-months')?.value || 1),
           Amount: document.getElementById('pay-amount').value,
           AddonAmount: document.getElementById('pay-addon').value || 0,
           AddonNote: document.getElementById('pay-addon-note').value,

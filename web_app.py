@@ -10,7 +10,7 @@ Or save DATABASE_URL in .env and run:
     .venv/bin/python web_app.py
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import calendar
@@ -33,6 +33,7 @@ BASE_DIR = pathlib.Path(__file__).resolve().parent
 SQL_DIR = BASE_DIR / "sql"
 WEB_DIR = BASE_DIR / "web"
 DB_PATH = BASE_DIR / "kosmate.db"
+GRACE_PERIOD_DAYS = 5
 
 
 def today_date():
@@ -87,9 +88,45 @@ def month_label_id(iso_month):
     return f"{names[int(m)]} {y}"
 
 
+def overdue_cutoff_str():
+    return (today_date() - timedelta(days=GRACE_PERIOD_DAYS)).isoformat()
+
+
+def annotate_payment_grace(row, t_date=None):
+    t_date = t_date or today_date()
+    due_d = parse_iso_date(row["DueDate"])
+    late_days = max(0, (t_date - due_d).days)
+    is_unpaid_pending = row["PaymentStatus"] == "Pending" and not row.get("PaymentDate")
+    in_grace = is_unpaid_pending and 0 < late_days <= GRACE_PERIOD_DAYS
+    mc = max(1, min(12, int(row.get("MonthsCovered") or 1)))
+    p_start = parse_iso_date(row["PaymentPeriod"]).replace(day=1)
+    row["MonthsCovered"] = mc
+    row["CoverageEnd"] = add_months(p_start, mc - 1).isoformat()[:7]
+    row["LateDays"] = late_days if row["PaymentStatus"] != "Paid" else 0
+    row["InGrace"] = in_grace
+    row["GraceDays"] = GRACE_PERIOD_DAYS
+    row["GraceRemaining"] = max(0, GRACE_PERIOD_DAYS - late_days) if in_grace else 0
+    row["GraceUntil"] = (due_d + timedelta(days=GRACE_PERIOD_DAYS)).isoformat()
+    return row
+
+
+def covered_months_map(db, rent_id):
+    rows = db.fetchall_dicts(
+        "SELECT PaymentID, PaymentPeriod, MonthsCovered, PaymentDate, PaymentStatus FROM PAYMENT WHERE RentID = ? ORDER BY PaymentPeriod",
+        (rent_id,),
+    )
+    covered = {}
+    for p in rows:
+        p_start = parse_iso_date(p["PaymentPeriod"]).replace(day=1)
+        mc = max(1, min(12, int(p.get("MonthsCovered") or 1)))
+        for i in range(mc):
+            covered[add_months(p_start, i)] = p
+    return covered
+
+
 def sync_overdue_statuses(db):
-    """Mark unpaid auto-generated bills (PaymentDate IS NULL) past DueDate as Overdue."""
-    t_str = today_str()
+    """Mark unpaid auto-generated bills (PaymentDate IS NULL) past DueDate + GRACE_PERIOD_DAYS as Overdue."""
+    cutoff = overdue_cutoff_str()
     if db.is_pg:
         db.execute(
             """
@@ -97,7 +134,7 @@ def sync_overdue_statuses(db):
             SET PaymentStatus = 'Overdue'
             WHERE PaymentStatus = 'Pending' AND PaymentDate IS NULL AND DueDate < CAST(? AS DATE)
             """,
-            (t_str,),
+            (cutoff,),
         )
     else:
         db.execute(
@@ -106,11 +143,11 @@ def sync_overdue_statuses(db):
             SET PaymentStatus = 'Overdue'
             WHERE PaymentStatus = 'Pending' AND PaymentDate IS NULL AND DueDate < ?
             """,
-            (t_str,),
+            (cutoff,),
         )
 
 
-def insert_bill_if_missing(db, rent_row, period_date):
+def insert_bill_if_missing(db, rent_row, period_date, span=1):
     period_str = period_date.isoformat()
     exists = db.fetchone_dict(
         "SELECT PaymentID FROM PAYMENT WHERE RentID = ? AND PaymentPeriod = ?",
@@ -118,16 +155,17 @@ def insert_bill_if_missing(db, rent_row, period_date):
     )
     if exists:
         return False
+    span = max(1, min(12, int(span or 1)))
     start = parse_iso_date(rent_row["StartDate"])
     due = month_due_date(period_date, start, rent_row["DueDay"])
-    status = "Overdue" if due.isoformat() < today_str() else "Pending"
+    status = "Overdue" if due.isoformat() < overdue_cutoff_str() else "Pending"
     pid = next_id(db, "PAYMENT", "PaymentID", "PAY")
     db.execute(
         """
-        INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus)
-        VALUES (?, ?, ?, ?, NULL, ?, 0, '-', 'Transfer', ?)
+        INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, MonthsCovered, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus)
+        VALUES (?, ?, ?, ?, ?, NULL, ?, 0, '-', 'Transfer', ?)
         """,
-        (pid, rent_row["RentID"], period_str, due.isoformat(), float(rent_row["MonthlyRate"]), status),
+        (pid, rent_row["RentID"], period_str, span, due.isoformat(), float(rent_row["MonthlyRate"]) * span, status),
     )
     return True
 
@@ -140,38 +178,116 @@ def contract_period_dates(rent_row):
     return [add_months(first, i) for i in range(months)]
 
 
+def _available_span(periods, idx, bm, blocked):
+    span = 0
+    while idx + span < len(periods) and span < bm and periods[idx + span] not in blocked:
+        span += 1
+    return max(1, span)
+
+
 def generate_bills_for_month(db, year_month):
-    """Auto-create unpaid bills for every Active contract covering YYYY-MM."""
+    """Auto-create unpaid bills for every Active contract with an uncovered bill starting on YYYY-MM."""
     y, m = str(year_month)[:7].split("-")
     target = date(int(y), int(m), 1)
     active_rents = db.fetchall_dicts(
-        "SELECT RentID, StartDate, EndDate, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentStatus = 'Active'"
+        "SELECT RentID, StartDate, EndDate, BillingMonths, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentStatus = 'Active'"
     )
     created = 0
     for r in active_rents:
-        if target in contract_period_dates(r):
-            if insert_bill_if_missing(db, r, target):
-                created += 1
+        periods = contract_period_dates(r)
+        if target not in periods:
+            continue
+        covered = set(covered_months_map(db, r["RentID"]).keys())
+        bm = max(1, min(12, int(r.get("BillingMonths") or 1)))
+        for idx, p in enumerate(periods):
+            if p in covered:
+                continue
+            if p == target:
+                span = _available_span(periods, idx, bm, covered)
+                if insert_bill_if_missing(db, r, p, span=span):
+                    created += 1
+                break
     sync_overdue_statuses(db)
     return created
 
 
 def generate_bills_for_rent_up_to(db, rent_id, max_month_str):
     r = db.fetchone_dict(
-        "SELECT RentID, StartDate, EndDate, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentID = ?",
+        "SELECT RentID, StartDate, EndDate, BillingMonths, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentID = ?",
         (rent_id,),
     )
     if not r or r["RentStatus"] != "Active":
         return 0
     max_d = parse_iso_date(max_month_str).replace(day=1)
     periods = contract_period_dates(r)
+    covered = set(covered_months_map(db, rent_id).keys())
+    bm = max(1, min(12, int(r.get("BillingMonths") or 1)))
     created = 0
-    for p in periods:
+    for idx, p in enumerate(periods):
+        if p in covered:
+            continue
         if p == periods[0] or p <= max_d:
-            if insert_bill_if_missing(db, r, p):
+            span = _available_span(periods, idx, bm, covered)
+            if insert_bill_if_missing(db, r, p, span=span):
                 created += 1
+                for i in range(span):
+                    covered.add(add_months(p, i))
     sync_overdue_statuses(db)
     return created
+
+
+def sync_unpaid_bills_for_rent(db, rent_id):
+    """Update unpaid auto-generated bills (PaymentDate IS NULL) when BillingMonths, EndDate, Rate, or DueDay changes."""
+    r = db.fetchone_dict(
+        "SELECT RentID, StartDate, EndDate, BillingMonths, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentID = ?",
+        (rent_id,),
+    )
+    if not r:
+        return
+    start_d = parse_iso_date(r["StartDate"])
+    periods = contract_period_dates(r)
+    bm = max(1, min(12, int(r.get("BillingMonths") or 1)))
+    rows = db.fetchall_dicts(
+        "SELECT PaymentID, PaymentPeriod, MonthsCovered, PaymentDate, PaymentStatus FROM PAYMENT WHERE RentID = ? ORDER BY PaymentPeriod",
+        (rent_id,),
+    )
+    locked = set()
+    unpaid = []
+    for p in rows:
+        p_start = parse_iso_date(p["PaymentPeriod"]).replace(day=1)
+        if p["PaymentStatus"] == "Paid" or p.get("PaymentDate"):
+            mc = max(1, min(12, int(p.get("MonthsCovered") or 1)))
+            for i in range(mc):
+                locked.add(add_months(p_start, i))
+        else:
+            unpaid.append(p)
+    cutoff = overdue_cutoff_str()
+    claimed = set(locked)
+    # Prevent an earlier unpaid bill from swallowing a later unpaid bill's start month
+    unpaid_starts = {parse_iso_date(u["PaymentPeriod"]).replace(day=1) for u in unpaid}
+    for p in unpaid:
+        p_start = parse_iso_date(p["PaymentPeriod"]).replace(day=1)
+        if p_start not in periods or p_start in locked:
+            continue
+        idx = periods.index(p_start)
+        other_starts = unpaid_starts - {p_start}
+        blocked = claimed | other_starts
+        span = _available_span(periods, idx, bm, blocked)
+        due = month_due_date(p_start, start_d, r["DueDay"])
+        status = "Overdue" if due.isoformat() < cutoff else "Pending"
+        db.execute(
+            """
+            UPDATE PAYMENT
+            SET MonthsCovered = ?,
+                DueDate = ?,
+                Amount = ?,
+                PaymentStatus = ?
+            WHERE PaymentID = ?
+            """,
+            (span, due.isoformat(), float(r["MonthlyRate"]) * span, status, p["PaymentID"]),
+        )
+        for i in range(span):
+            claimed.add(add_months(p_start, i))
 
 ALLOWED_TABLES = {
     "OWNER",
@@ -222,8 +338,8 @@ CANONICAL_NAMES = {
         "PropertyID", "PropertyName", "Address", "Description", "PropertyStatus",
         "RoomID", "RoomNumber", "Floor", "RoomType", "MonthlyPrice", "RoomStatus",
         "Conditions", "Quality",
-        "RentID", "StartDate", "EndDate", "BillingCycle", "DueDay", "DepositAmount", "MonthlyRate", "RentStatus",
-        "PaymentID", "PaymentPeriod", "DueDate", "PaymentDate", "Amount", "AddonAmount", "AddonNote", "PaymentMethod", "PaymentStatus",
+        "RentID", "StartDate", "EndDate", "BillingCycle", "BillingMonths", "DueDay", "DepositAmount", "MonthlyRate", "RentStatus",
+        "PaymentID", "PaymentPeriod", "MonthsCovered", "DueDate", "PaymentDate", "Amount", "AddonAmount", "AddonNote", "PaymentMethod", "PaymentStatus",
         "TicketID", "IssueTitle", "IssueDetail", "TicketStatus", "RepairCost", "ReportedAt", "ResolvedAt",
         "ExpenseID", "ExpenseDate", "Category",
         "AnnouncementID", "TargetFloor", "Title", "Body", "CreatedAt",
@@ -399,6 +515,35 @@ def tables_exist(db):
     return bool(cnt)
 
 
+def ensure_billing_columns(db):
+    """Non-destructively add RENT.BillingMonths and PAYMENT.MonthsCovered to existing DBs."""
+    changed = False
+    if db.is_pg:
+        has_bm = db.fetch_scalar(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='rent' AND column_name='billingmonths'"
+        )
+        if not has_bm:
+            db.execute("ALTER TABLE RENT ADD COLUMN BillingMonths INT NOT NULL DEFAULT 1 CHECK (BillingMonths BETWEEN 1 AND 12)")
+            changed = True
+        has_mc = db.fetch_scalar(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='payment' AND column_name='monthscovered'"
+        )
+        if not has_mc:
+            db.execute("ALTER TABLE PAYMENT ADD COLUMN MonthsCovered INT NOT NULL DEFAULT 1 CHECK (MonthsCovered BETWEEN 1 AND 12)")
+            changed = True
+    else:
+        rent_cols = {r["name"].lower() for r in db.conn.execute("PRAGMA table_info(RENT)").fetchall()}
+        if "billingmonths" not in rent_cols:
+            db.execute("ALTER TABLE RENT ADD COLUMN BillingMonths INT NOT NULL DEFAULT 1 CHECK (BillingMonths BETWEEN 1 AND 12)")
+            changed = True
+        pay_cols = {r["name"].lower() for r in db.conn.execute("PRAGMA table_info(PAYMENT)").fetchall()}
+        if "monthscovered" not in pay_cols:
+            db.execute("ALTER TABLE PAYMENT ADD COLUMN MonthsCovered INT NOT NULL DEFAULT 1 CHECK (MonthsCovered BETWEEN 1 AND 12)")
+            changed = True
+    if changed:
+        db.commit()
+
+
 def init_db(force_reset=False):
     if DB_ENGINE == "postgres":
         with get_db() as db:
@@ -408,6 +553,7 @@ def init_db(force_reset=False):
                 db.commit()
                 print("[KOSMATE] PostgreSQL schema (12 tabel) & seed data siap!")
             else:
+                ensure_billing_columns(db)
                 print("[KOSMATE] Menggunakan database PostgreSQL yang sudah ada.")
         return
 
@@ -418,6 +564,8 @@ def init_db(force_reset=False):
             db.execute_script((SQL_DIR / "01_ddl.sql").read_text(encoding="utf-8"))
             db.execute_script((SQL_DIR / "02_dml_seed.sql").read_text(encoding="utf-8"))
             db.commit()
+        else:
+            ensure_billing_columns(db)
 
 
 def next_id(db, table, col, prefix):
@@ -526,7 +674,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 attention_payments = db.fetchall_dicts(
                     f"""
                     SELECT
-                        pay.PaymentID, pay.RentID, pay.PaymentPeriod, pay.DueDate, pay.PaymentDate,
+                        pay.PaymentID, pay.RentID, pay.PaymentPeriod, pay.MonthsCovered, pay.DueDate, pay.PaymentDate,
                         pay.Amount, pay.AddonAmount, pay.AddonNote, pay.PaymentMethod, pay.PaymentStatus,
                         (pay.Amount + pay.AddonAmount) AS TotalBill,
                         {overdue_expr} AS OverdueDays,
@@ -540,6 +688,9 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     """,
                     (t_str, cur_month),
                 )
+                t_d = parse_iso_date(t_str)
+                for row in attention_payments:
+                    annotate_payment_grace(row, t_d)
                 open_tickets = db.fetchall_dicts(
                     """
                     SELECT t.TicketID, t.RoomID, rm.RoomNumber, t.IssueTitle, t.TicketStatus, t.ReportedAt,
@@ -555,6 +706,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 {
                     "engine": DB_ENGINE,
                     "today": t_str,
+                    "grace_days": GRACE_PERIOD_DAYS,
                     "month_label": month_label_id(cur_month),
                     "kos": kos,
                     "rooms": room_counts,
@@ -583,13 +735,14 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         COALESCE(cur.UserNumber, '') AS TenantPhone,
                         COALESCE(CAST(cur.StartDate AS VARCHAR), '') AS StartDate,
                         COALESCE(CAST(cur.EndDate AS VARCHAR), '') AS EndDate,
+                        COALESCE(cur.BillingMonths, 0) AS BillingMonths,
                         COALESCE(cur.DepositAmount, 0) AS DepositAmount,
                         COALESCE(cur.RentStatus, '') AS RentStatus,
                         COALESCE({agg_fac}, '') AS Facilities
                     FROM ROOM rm
                     LEFT JOIN (
                         SELECT r.RentID, r.RoomID, u.UserName, u.UserNumber,
-                               r.StartDate, r.EndDate, r.DepositAmount, r.RentStatus
+                               r.StartDate, r.EndDate, r.BillingMonths, r.DepositAmount, r.RentStatus
                         FROM RENT r
                         JOIN USERS u ON r.UserID = u.UserID
                         WHERE r.RentStatus IN ('Active', 'Booked')
@@ -597,7 +750,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     LEFT JOIN ROOM_FACILITY rf ON rm.RoomID = rf.RoomID
                     LEFT JOIN FACILITY f ON rf.FacilityID = f.FacilityID
                     GROUP BY rm.RoomID, rm.RoomNumber, rm.Floor, rm.RoomType, rm.MonthlyPrice, rm.RoomStatus,
-                             cur.RentID, cur.UserName, cur.UserNumber, cur.StartDate, cur.EndDate, cur.DepositAmount, cur.RentStatus
+                             cur.RentID, cur.UserName, cur.UserNumber, cur.StartDate, cur.EndDate, cur.BillingMonths, cur.DepositAmount, cur.RentStatus
                     ORDER BY rm.Floor, rm.RoomNumber
                     """
                 )
@@ -643,7 +796,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 rows = db.fetchall_dicts(
                     """
                     SELECT
-                        r.RentID, r.RentStatus, r.StartDate, r.EndDate, r.BillingCycle, r.DueDay, r.MonthlyRate, r.DepositAmount,
+                        r.RentID, r.RentStatus, r.StartDate, r.EndDate, r.BillingCycle, r.BillingMonths, r.DueDay, r.MonthlyRate, r.DepositAmount,
                         rm.RoomID, rm.RoomNumber, rm.Floor, rm.RoomType,
                         u.UserID, u.UserName, u.UserNumber, u.UserEmail, u.UserNationalID,
                         u.Province, u.City, u.AddressDetail, u.EmergencyContactName, u.EmergencyContactPhone
@@ -674,7 +827,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 rows = db.fetchall_dicts(
                     f"""
                     SELECT
-                        pay.PaymentID, pay.RentID, pay.PaymentPeriod, pay.DueDate, pay.PaymentDate,
+                        pay.PaymentID, pay.RentID, pay.PaymentPeriod, pay.MonthsCovered, pay.DueDate, pay.PaymentDate,
                         pay.Amount, pay.AddonAmount, pay.AddonNote, pay.PaymentMethod, pay.PaymentStatus,
                         (pay.Amount + pay.AddonAmount) AS TotalBill,
                         CASE
@@ -694,9 +847,12 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     """,
                     (t_str,),
                 )
+                t_d = parse_iso_date(t_str)
+                for row in rows:
+                    annotate_payment_grace(row, t_d)
                 active_rents = db.fetchall_dicts(
                     """
-                    SELECT r.RentID, rm.RoomNumber, u.UserName, r.MonthlyRate
+                    SELECT r.RentID, rm.RoomNumber, u.UserName, r.MonthlyRate, r.BillingMonths
                     FROM RENT r
                     JOIN ROOM rm ON r.RoomID = rm.RoomID
                     JOIN USERS u ON r.UserID = u.UserID
@@ -704,7 +860,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     ORDER BY rm.RoomNumber
                     """
                 )
-            self.send_json({"payments": rows, "active_rents": active_rents})
+            self.send_json({"payments": rows, "active_rents": active_rents, "grace_days": GRACE_PERIOD_DAYS})
             return
 
         if path == "/api/tickets":
@@ -1151,21 +1307,33 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     rent_status = "Active" if mode == "Occupied" else "Booked"
                     room_status = "Occupied" if mode == "Occupied" else "Booked"
                     start_d = parse_iso_date(body["StartDate"])
-                    if "DurationMonths" in body and body["DurationMonths"] not in (None, ""):
-                        duration = int(body["DurationMonths"])
+                    raw_bm = body.get("BillingMonths")
+                    if raw_bm not in (None, ""):
+                        billing_months = int(raw_bm)
+                    elif body.get("DurationMonths") not in (None, ""):
+                        billing_months = int(body["DurationMonths"])
                     else:
-                        duration = compute_duration_months(start_d, parse_iso_date(body["EndDate"]))
-                    if duration < 1 or duration > 12:
-                        raise ValueError("Durasi sewa harus antara 1 sampai 12 bulan (maksimal 1 tahun).")
-                    end_d = add_months(start_d, duration)
-                    billing_cycle = "Tahunan" if duration == 12 else "Bulanan"
+                        billing_months = compute_duration_months(start_d, parse_iso_date(body["EndDate"]))
+                    if billing_months < 1 or billing_months > 12:
+                        raise ValueError("Siklus bayar harus antara 1 sampai 12 bulan (maksimal 1 tahun).")
+                    if body.get("EndDate") and raw_bm not in (None, ""):
+                        cand_end = parse_iso_date(body["EndDate"])
+                        max_end = add_months(start_d, 12)
+                        if cand_end > start_d and cand_end <= max_end and compute_duration_months(start_d, cand_end) >= billing_months:
+                            end_d = cand_end
+                        else:
+                            end_d = add_months(start_d, billing_months)
+                    else:
+                        end_d = add_months(start_d, billing_months)
+                    duration = compute_duration_months(start_d, end_d)
+                    billing_cycle = "Tahunan" if billing_months == 12 else "Bulanan"
                     deposit = float(body.get("DepositAmount") or 0) if mode == "Booked" else 0.0
                     if mode == "Booked" and deposit <= 0:
                         raise ValueError("Nominal DP Booking harus lebih dari 0.")
                     db.execute(
                         """
-                        INSERT INTO RENT (RentID, RoomID, UserID, StartDate, EndDate, BillingCycle, DueDay, DepositAmount, MonthlyRate, RentStatus)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO RENT (RentID, RoomID, UserID, StartDate, EndDate, BillingCycle, BillingMonths, DueDay, DepositAmount, MonthlyRate, RentStatus)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             rid,
@@ -1174,6 +1342,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                             start_d.isoformat(),
                             end_d.isoformat(),
                             billing_cycle,
+                            billing_months,
                             min(28, max(1, start_d.day if start_d.day <= 28 else 5)),
                             deposit,
                             float(room["MonthlyPrice"]),
@@ -1189,11 +1358,11 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         bills_created = generate_bills_for_rent_up_to(db, rid, current_month_str())
                     db.commit()
                 reused_note = " (data penghuni lama dipakai ulang)" if existing_user else ""
-                bill_note = f" + {bills_created} tagihan otomatis dibuat" if bills_created > 0 else ""
+                bill_note = f" + {bills_created} tagihan otomatis dibuat ({billing_months} bln)" if bills_created > 0 else ""
                 msg = (
-                    f"Check-in {rid} ({duration} bln) berhasil!{reused_note}{bill_note}."
+                    f"Check-in {rid} (bayar per {billing_months} bln) berhasil!{reused_note}{bill_note}."
                     if room_status == "Occupied"
-                    else f"Booking {rid} ({duration} bln) tercatat! Status kamar menjadi Booking (DP){reused_note}."
+                    else f"Booking {rid} (bayar per {billing_months} bln) tercatat! Status kamar menjadi Booking (DP){reused_note}."
                 )
                 self.send_json({"ok": True, "message": msg}, status=201)
             except integrity_errors() as exc:
@@ -1216,30 +1385,40 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 body = self.read_json()
                 with get_db() as db:
                     cur_rent = db.fetchone_dict(
-                        "SELECT StartDate, EndDate, RentStatus FROM RENT WHERE RentID = ?",
+                        "SELECT StartDate, EndDate, BillingMonths, RentStatus FROM RENT WHERE RentID = ?",
                         (body["RentID"],),
                     )
                     if not cur_rent:
                         raise ValueError("Kontrak tidak ditemukan.")
                     start_d = parse_iso_date(cur_rent["StartDate"])
-                    if "DurationMonths" in body and body["DurationMonths"] not in (None, ""):
-                        duration = int(body["DurationMonths"])
-                        if duration < 1 or duration > 12:
-                            raise ValueError("Durasi sewa harus 1 sampai 12 bulan (maksimal 1 tahun).")
-                        end_d = add_months(start_d, duration)
+                    raw_bm = body.get("BillingMonths")
+                    raw_dur = body.get("DurationMonths")
+                    if raw_bm not in (None, ""):
+                        billing_months = int(raw_bm)
+                    elif raw_dur not in (None, ""):
+                        billing_months = int(raw_dur)
                     else:
+                        billing_months = int(cur_rent.get("BillingMonths") or 1)
+                    if billing_months < 1 or billing_months > 12:
+                        raise ValueError("Siklus bayar harus 1 sampai 12 bulan (maksimal 1 tahun).")
+                    if body.get("EndDate") not in (None, ""):
                         end_d = parse_iso_date(body["EndDate"])
                         max_end = add_months(start_d, 12)
                         if end_d <= start_d:
                             raise ValueError("Tanggal berakhir harus setelah tanggal masuk.")
                         if end_d > max_end:
-                            raise ValueError("Durasi sewa maksimal 12 bulan (1 tahun).")
-                        duration = compute_duration_months(start_d, end_d)
-                    billing_cycle = "Tahunan" if duration == 12 else "Bulanan"
+                            raise ValueError("Durasi kontrak maksimal 12 bulan (1 tahun).")
+                        if compute_duration_months(start_d, end_d) < billing_months:
+                            raise ValueError(f"Durasi kontrak minimal mencakup {billing_months} bulan.")
+                    else:
+                        end_d = add_months(start_d, billing_months)
+                    duration = compute_duration_months(start_d, end_d)
+                    billing_cycle = "Tahunan" if billing_months == 12 else "Bulanan"
                     db.execute(
                         """
                         UPDATE RENT
                         SET BillingCycle = ?,
+                            BillingMonths = ?,
                             EndDate = ?,
                             DueDay = ?,
                             MonthlyRate = ?
@@ -1247,6 +1426,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         """,
                         (
                             billing_cycle,
+                            billing_months,
                             end_d.isoformat(),
                             int(body["DueDay"]),
                             float(body["MonthlyRate"]),
@@ -1277,10 +1457,11 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         )
                     created_bills = 0
                     if cur_rent["RentStatus"] == "Active":
+                        sync_unpaid_bills_for_rent(db, body["RentID"])
                         created_bills = generate_bills_for_rent_up_to(db, body["RentID"], current_month_str())
                     db.commit()
                 extra = f" ({created_bills} tagihan baru otomatis dibuat)" if created_bills > 0 else ""
-                self.send_json({"ok": True, "message": f"Kontrak diperbarui menjadi {duration} bulan{extra}."})
+                self.send_json({"ok": True, "message": f"Kontrak diperbarui: bayar per {billing_months} bln (kontrak {duration} bln){extra}."})
             except (*integrity_errors(), KeyError, ValueError) as exc:
                 self.send_json({"ok": False, "error": str(exc)}, status=400)
             return
@@ -1335,18 +1516,20 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 with get_db() as db:
                     pid = next_id(db, "PAYMENT", "PaymentID", "PAY")
                     period = body["PaymentPeriod"]
+                    months_covered = max(1, min(12, int(body.get("MonthsCovered") or 1)))
                     due = period[:8] + "05"
                     status = body.get("PaymentStatus", "Paid")
                     pay_date = body.get("PaymentDate") or (today_str() if status == "Paid" else None)
                     db.execute(
                         """
-                        INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, MonthsCovered, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             pid,
                             body["RentID"],
                             period,
+                            months_covered,
                             due,
                             pay_date,
                             float(body["Amount"]),
