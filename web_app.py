@@ -661,6 +661,45 @@ class KosmateHandler(BaseHTTPRequestHandler):
             self.send_json({"queries": results})
             return
 
+        if path == "/api/users/by-nik":
+            qs = parse_qs(parsed.query)
+            nik = (qs.get("nik", [""])[0]).strip()
+            if len(nik) != 16:
+                self.send_json({"found": False})
+                return
+            with get_db() as db:
+                user = db.fetchone_dict(
+                    """
+                    SELECT UserID, UserName, UserNumber, UserEmail, UserNationalID,
+                           Origin, EmergencyContactName, EmergencyContactPhone
+                    FROM USERS
+                    WHERE UserNationalID = ?
+                    """,
+                    (nik,),
+                )
+                if not user:
+                    self.send_json({"found": False})
+                    return
+                active_rent = db.fetchone_dict(
+                    """
+                    SELECT r.RentID, r.RentStatus, rm.RoomNumber
+                    FROM RENT r
+                    JOIN ROOM rm ON r.RoomID = rm.RoomID
+                    WHERE r.UserID = ? AND r.RentStatus IN ('Active', 'Booked')
+                    LIMIT 1
+                    """,
+                    (user["UserID"],),
+                )
+            self.send_json(
+                {
+                    "found": True,
+                    "user": user,
+                    "already_active": active_rent is not None,
+                    "active_rent": active_rent,
+                }
+            )
+            return
+
         if path == "/api/db-meta":
             self.send_json(
                 {
@@ -740,33 +779,70 @@ class KosmateHandler(BaseHTTPRequestHandler):
         if path == "/api/rooms/booking":
             try:
                 body = self.read_json()
+                nik = str(body.get("UserNationalID", "")).strip()
+                if len(nik) != 16 or not nik.isdigit():
+                    raise ValueError("NIK harus 16 digit angka.")
                 with get_db() as db:
-                    uid = next_id(db, "USERS", "UserID", "USR")
-                    rid = next_id(db, "RENT", "RentID", "REN")
                     room = db.fetchone_dict(
-                        "SELECT MonthlyPrice FROM ROOM WHERE RoomID = ?", (body["RoomID"],)
+                        "SELECT MonthlyPrice, RoomStatus FROM ROOM WHERE RoomID = ?", (body["RoomID"],)
                     )
                     if not room:
-                        raise ValueError("Kamar tidak ditemukan")
-                    db.execute(
-                        """
-                        INSERT INTO USERS (UserID, UserName, UserNumber, UserEmail, UserNationalID, Origin, EmergencyContactName, EmergencyContactPhone)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            uid,
-                            body["UserName"].strip(),
-                            body["UserNumber"].strip(),
-                            body.get("UserEmail", f"{uid.lower()}@mail.com").strip(),
-                            body["UserNationalID"].strip(),
-                            body.get("Origin", "Malang").strip() or "Malang",
-                            body["EmergencyContactName"].strip(),
-                            body["EmergencyContactPhone"].strip(),
-                        ),
+                        raise ValueError("Kamar tidak ditemukan.")
+                    existing_user = db.fetchone_dict(
+                        "SELECT UserID, UserName FROM USERS WHERE UserNationalID = ?",
+                        (nik,),
                     )
+                    if existing_user:
+                        active_rent = db.fetchone_dict(
+                            """
+                            SELECT r.RentID, rm.RoomNumber
+                            FROM RENT r
+                            JOIN ROOM rm ON r.RoomID = rm.RoomID
+                            WHERE r.UserID = ? AND r.RentStatus IN ('Active', 'Booked')
+                            LIMIT 1
+                            """,
+                            (existing_user["UserID"],),
+                        )
+                        if active_rent:
+                            raise ValueError("Error: User already there")
+                        uid = existing_user["UserID"]
+                        new_phone = str(body.get("UserNumber", "")).strip()
+                        new_em_phone = str(body.get("EmergencyContactPhone", "")).strip()
+                        if new_phone or new_em_phone:
+                            db.execute(
+                                """
+                                UPDATE USERS
+                                SET UserNumber = COALESCE(NULLIF(?, ''), UserNumber),
+                                    EmergencyContactPhone = COALESCE(NULLIF(?, ''), EmergencyContactPhone)
+                                WHERE UserID = ?
+                                """,
+                                (new_phone, new_em_phone, uid),
+                            )
+                    else:
+                        uid = next_id(db, "USERS", "UserID", "USR")
+                        db.execute(
+                            """
+                            INSERT INTO USERS (UserID, UserName, UserNumber, UserEmail, UserNationalID, Origin, EmergencyContactName, EmergencyContactPhone)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                uid,
+                                body["UserName"].strip(),
+                                body["UserNumber"].strip(),
+                                body.get("UserEmail", f"{uid.lower()}@mail.com").strip(),
+                                nik,
+                                body.get("Origin", "Malang").strip() or "Malang",
+                                body["EmergencyContactName"].strip(),
+                                body["EmergencyContactPhone"].strip(),
+                            ),
+                        )
+                    rid = next_id(db, "RENT", "RentID", "REN")
                     mode = body.get("Mode", "Booked")
                     rent_status = "Active" if mode == "Occupied" else "Booked"
                     room_status = "Occupied" if mode == "Occupied" else "Booked"
+                    deposit = float(body.get("DepositAmount") or 0) if mode == "Booked" else 0.0
+                    if mode == "Booked" and deposit <= 0:
+                        raise ValueError("Nominal DP Booking harus lebih dari 0.")
                     db.execute(
                         """
                         INSERT INTO RENT (RentID, RoomID, UserID, StartDate, EndDate, BillingCycle, DueDay, DepositAmount, MonthlyRate, RentStatus)
@@ -778,7 +854,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                             uid,
                             body["StartDate"],
                             body["EndDate"],
-                            float(body["DepositAmount"]),
+                            deposit,
                             float(room["MonthlyPrice"]),
                             rent_status,
                         ),
@@ -788,13 +864,25 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         (room_status, body["RoomID"]),
                     )
                     db.commit()
+                reused_note = " (data penghuni lama dipakai ulang)" if existing_user else ""
                 msg = (
-                    f"Check-in {rid} berhasil! Kamar sekarang Terisi."
+                    f"Check-in {rid} berhasil! Kamar sekarang Terisi{reused_note}."
                     if room_status == "Occupied"
-                    else f"Booking {rid} tercatat! Status kamar menjadi Booking (DP)."
+                    else f"Booking {rid} tercatat! Status kamar menjadi Booking (DP){reused_note}."
                 )
                 self.send_json({"ok": True, "message": msg}, status=201)
-            except (*integrity_errors(), KeyError, ValueError) as exc:
+            except integrity_errors() as exc:
+                err = str(exc)
+                if "UserNationalID" in err or "uq_users_national_id" in err:
+                    friendly = "Error: User already there"
+                elif "UserEmail" in err or "uq_users_email" in err:
+                    friendly = "Error: Email sudah terdaftar."
+                elif "ck_users_nik_len" in err:
+                    friendly = "NIK harus 16 digit."
+                else:
+                    friendly = "Data tidak valid."
+                self.send_json({"ok": False, "error": friendly}, status=400)
+            except (KeyError, ValueError) as exc:
                 self.send_json({"ok": False, "error": str(exc)}, status=400)
             return
 

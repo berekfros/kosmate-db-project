@@ -874,6 +874,7 @@
     }
 
     function renderRoomDetail() {
+      nikAutoFilled = false;
       const r = state.rooms.find((x) => x.RoomID === state.selectedRoomId) || state.rooms[0];
       if (!r) return;
       const st = ROOM_STYLE[r.RoomStatus] || ROOM_STYLE.Available;
@@ -919,10 +920,9 @@
 
         <div class="space-y-2 pt-1">
           <div class="text-xs font-medium text-stone-500">Ubah Status Kamar</div>
-          <div class="grid grid-cols-3 gap-2 text-xs">
+          <div class="grid grid-cols-2 gap-2 text-xs">
             <button type="button" onclick="vacateRoom('${r.RoomID}')" class="py-1.5 border border-emerald-300 bg-emerald-50 text-emerald-900 font-semibold cursor-pointer">Kosongkan</button>
             <button type="button" onclick="changeRoomStatus('${r.RoomID}','Maintenance')" class="py-1.5 border border-amber-300 bg-amber-50 text-amber-900 font-semibold cursor-pointer">Perbaikan</button>
-            <button type="button" onclick="changeRoomStatus('${r.RoomID}','Occupied')" class="py-1.5 border border-rose-300 bg-rose-50 text-rose-900 font-semibold cursor-pointer">Terisi</button>
           </div>
         </div>
 
@@ -930,25 +930,26 @@
           <form onsubmit="submitBooking(event, '${r.RoomID}')" class="pt-3 border-t border-ivory-200 space-y-2.5 text-xs">
             <div class="flex items-center justify-between gap-2">
               <span class="font-bold text-stone-900">Isi Kamar / Booking DP</span>
-              <select id="bk-mode" class="py-1 px-2 border border-ivory-200 bg-ivory-50 text-[11px] font-semibold">
+              <select id="bk-mode" onchange="toggleBookingMode()" class="py-1 px-2 border border-ivory-200 bg-ivory-50 text-[11px] font-semibold">
                 <option value="Occupied">Langsung Masuk</option>
                 <option value="Booked">Booking DP</option>
               </select>
             </div>
-            <input id="bk-name" type="text" placeholder="Nama penghuni" class="w-full py-1.5 px-2.5 border border-ivory-200" required />
-            <div class="grid grid-cols-2 gap-2">
-              <input id="bk-phone" type="text" placeholder="No. WA aktif" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200" required />
-              <input id="bk-nik" type="text" maxlength="16" minlength="16" placeholder="NIK 16 digit" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200" required />
+            <div class="space-y-1">
+              <input id="bk-nik" type="text" inputmode="numeric" maxlength="16" minlength="16" oninput="onNikInput()" placeholder="Masukkan NIK 16 digit dulu" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200 bg-white focus:outline-none focus:border-amber-500" required />
+              <div id="bk-nik-status" class="hidden font-mono text-[11px] px-2 py-1 border"></div>
             </div>
+            <input id="bk-name" type="text" placeholder="Nama penghuni" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
+            <input id="bk-phone" type="text" placeholder="No. WA aktif" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
             <div class="grid grid-cols-2 gap-2">
-              <input id="bk-em-name" type="text" placeholder="Nama Ortu/Wali" class="w-full py-1.5 px-2.5 border border-ivory-200" required />
-              <input id="bk-em-phone" type="text" placeholder="HP Darurat Ortu" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200" required />
+              <input id="bk-em-name" type="text" placeholder="Nama Ortu/Wali" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
+              <input id="bk-em-phone" type="text" placeholder="HP Darurat Ortu" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div id="bk-date-grid" class="grid grid-cols-1 gap-2">
               <div><label class="text-[10px] text-stone-500">Tanggal Masuk</label><input id="bk-start" type="date" value="2026-12-20" class="w-full py-1.5 px-2 font-mono border border-ivory-200" required /></div>
-              <div><label class="text-[10px] text-stone-500">Deposit / DP (Rp)</label><input id="bk-dp" type="number" value="500000" class="w-full py-1.5 px-2 font-mono border border-ivory-200" required /></div>
+              <div id="bk-dp-wrap" class="hidden"><label class="text-[10px] text-stone-500">DP Booking (Rp)</label><input id="bk-dp" type="number" min="1" value="500000" class="w-full py-1.5 px-2 font-mono border border-ivory-200" /></div>
             </div>
-            <button type="submit" class="kos-gold-btn w-full py-2 font-bold rounded-sm cursor-pointer">Simpan Penghuni</button>
+            <button id="bk-submit-btn" type="submit" class="kos-gold-btn w-full py-2 font-bold rounded-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled>Simpan Penghuni</button>
             <div id="bk-msg" class="hidden font-mono text-[11px] p-2 border"></div>
           </form>
         ` : ''}
@@ -975,16 +976,121 @@
       await refreshCore();
     }
 
+    let nikAutoFilled = false;
+
+    function setBookingFieldsDisabled(disabled) {
+      ['bk-name', 'bk-phone', 'bk-em-name', 'bk-em-phone'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = disabled;
+        el.classList.toggle('bg-white', !disabled);
+        el.classList.toggle('bg-stone-50', disabled);
+      });
+    }
+
+    function clearBookingIdentityFields() {
+      ['bk-name', 'bk-phone', 'bk-em-name', 'bk-em-phone'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+    }
+
+    async function onNikInput() {
+      const nikEl = document.getElementById('bk-nik');
+      const statusEl = document.getElementById('bk-nik-status');
+      const submitBtn = document.getElementById('bk-submit-btn');
+      const msgEl = document.getElementById('bk-msg');
+      if (!nikEl || !statusEl || !submitBtn) return;
+
+      const nik = nikEl.value.replace(/\D/g, '');
+      if (nikEl.value !== nik) nikEl.value = nik;
+      if (msgEl) msgEl.classList.add('hidden');
+
+      if (nik.length < 16) {
+        if (nikAutoFilled) {
+          clearBookingIdentityFields();
+          nikAutoFilled = false;
+        }
+        setBookingFieldsDisabled(true);
+        submitBtn.disabled = true;
+        statusEl.classList.add('hidden');
+        return;
+      }
+
+      const data = await (await fetch('/api/users/by-nik?nik=' + encodeURIComponent(nik))).json();
+      if (nikEl.value !== nik) return; // stale response
+
+      if (!data.found) {
+        if (nikAutoFilled) {
+          clearBookingIdentityFields();
+          nikAutoFilled = false;
+        }
+        setBookingFieldsDisabled(false);
+        submitBtn.disabled = false;
+        statusEl.className = 'font-mono text-[11px] px-2 py-1 border bg-emerald-50 border-emerald-200 text-emerald-800';
+        statusEl.textContent = 'NIK baru — silakan isi data penghuni.';
+        document.getElementById('bk-name')?.focus();
+        return;
+      }
+
+      const u = data.user;
+      document.getElementById('bk-name').value = u.UserName || '';
+      document.getElementById('bk-phone').value = u.UserNumber || '';
+      document.getElementById('bk-em-name').value = u.EmergencyContactName || '';
+      document.getElementById('bk-em-phone').value = u.EmergencyContactPhone || '';
+      nikAutoFilled = true;
+      setBookingFieldsDisabled(true);
+
+      function setFieldDisabled(id, disabled) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = disabled;
+        el.classList.toggle('bg-white', !disabled);
+        el.classList.toggle('bg-stone-50', disabled);
+      }
+
+      if (data.already_active) {
+        submitBtn.disabled = true;
+        statusEl.className = 'font-mono text-[11px] px-2 py-1 border bg-obsidian-950 border-orange-500 text-amber-300';
+        statusEl.textContent = 'Error: User already there';
+      } else {
+        // Returning Alumni: keep Name & Parent Name locked, allow updating WA, Parent Phone, & Move-in Date
+        setFieldDisabled('bk-phone', false);
+        setFieldDisabled('bk-em-phone', false);
+        submitBtn.disabled = false;
+        statusEl.className = 'font-mono text-[11px] px-2 py-1 border bg-amber-50 border-amber-300 text-amber-900';
+        statusEl.textContent = 'Penghuni lama (Alumni) ditemukan — bisa perbarui No. WA, HP Ortu & Tanggal Masuk.';
+      }
+    }
+
+    function toggleBookingMode() {
+      const mode = document.getElementById('bk-mode')?.value;
+      const dpWrap = document.getElementById('bk-dp-wrap');
+      const dpInput = document.getElementById('bk-dp');
+      const grid = document.getElementById('bk-date-grid');
+      const btn = document.getElementById('bk-submit-btn');
+      if (!dpWrap || !dpInput || !grid || !btn) return;
+
+      const isBooking = mode === 'Booked';
+      dpWrap.classList.toggle('hidden', !isBooking);
+      dpInput.required = isBooking;
+      grid.classList.toggle('grid-cols-2', isBooking);
+      grid.classList.toggle('grid-cols-1', !isBooking);
+      btn.textContent = isBooking ? 'Simpan Booking DP' : 'Simpan Penghuni';
+    }
+
     async function submitBooking(e, roomId) {
       e.preventDefault();
+      const mode = document.getElementById('bk-mode').value;
       const start = document.getElementById('bk-start').value;
       const endYear = Number(start.slice(0, 4)) + 1;
+      const deposit = mode === 'Booked' ? Number(document.getElementById('bk-dp').value || 0) : 0;
       const res = await (await fetch('/api/rooms/booking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           RoomID: roomId,
-          Mode: document.getElementById('bk-mode').value,
+          Mode: mode,
           UserName: document.getElementById('bk-name').value,
           UserNumber: document.getElementById('bk-phone').value,
           UserNationalID: document.getElementById('bk-nik').value,
@@ -992,7 +1098,7 @@
           EmergencyContactPhone: document.getElementById('bk-em-phone').value,
           StartDate: start,
           EndDate: `${endYear}${start.slice(4)}`,
-          DepositAmount: document.getElementById('bk-dp').value
+          DepositAmount: deposit
         })
       })).json();
       if (res.ok) {
