@@ -147,7 +147,7 @@
                 </div>
                 <div class="flex items-center justify-between text-[11px] font-mono text-stone-500">
                   <span id="home-pay-lunas">- Lunas</span>
-                  <span id="home-pay-pending">- Verifikasi</span>
+                  <span id="home-pay-pending">- Belum/Verif</span>
                   <span id="home-pay-overdue" class="text-red-700 font-semibold">- Nunggak</span>
                 </div>
               </div>
@@ -265,10 +265,19 @@
         <section id="tab-payments" class="hidden space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Tagihan &amp; Pembayaran</h1>
-            <button type="button" onclick="togglePaymentForm()" class="kos-gold-btn px-4 py-2 text-xs font-bold rounded-sm cursor-pointer">
-              + Buat Tagihan
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center border border-ivory-200 bg-white">
+                <input id="pay-gen-month" type="month" aria-label="Bulan tagihan otomatis" class="py-1.5 px-2.5 text-xs font-mono bg-white text-stone-800 focus:outline-none" />
+                <button type="button" onclick="generateMonthlyBills()" class="px-3 py-1.5 text-xs font-semibold bg-obsidian-950 text-amber-300 hover:bg-obsidian-800 transition cursor-pointer">
+                  Generate
+                </button>
+              </div>
+              <button type="button" onclick="togglePaymentForm()" class="kos-gold-btn px-4 py-2 text-xs font-bold rounded-sm cursor-pointer">
+                + Buat Tagihan
+              </button>
+            </div>
           </div>
+          <div id="pay-gen-msg" class="hidden font-mono text-[11px] px-3 py-2 border"></div>
 
           <!-- Collapsible Add Payment / Add-on Form -->
           <div id="payment-form-wrap" class="hidden bg-white border border-ivory-200 border-t-2 border-t-amber-500 p-5 space-y-4 shadow-[0_2px_10px_rgba(15,12,10,0.04)]">
@@ -313,7 +322,7 @@
                 <label for="pay-status" class="block font-medium text-stone-700 mb-1">Status</label>
                 <select id="pay-status" class="w-full py-2 px-2.5 border border-ivory-200 bg-ivory-50">
                   <option value="Paid">Lunas</option>
-                  <option value="Pending">Verifikasi</option>
+                  <option value="Pending">Belum Bayar / Verifikasi</option>
                   <option value="Overdue">Nunggak</option>
                 </select>
               </div>
@@ -330,7 +339,7 @@
             <div class="flex flex-wrap items-center gap-1.5 text-xs">
               <button type="button" data-pay-filter="all">Semua</button>
               <button type="button" data-pay-filter="Overdue">Nunggak</button>
-              <button type="button" data-pay-filter="Pending">Verifikasi</button>
+              <button type="button" data-pay-filter="Pending">Belum/Verif</button>
               <button type="button" data-pay-filter="Paid">Lunas</button>
             </div>
             <div class="bg-white border border-ivory-200 p-3 flex flex-wrap items-center gap-2.5 text-xs">
@@ -624,11 +633,8 @@
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label for="et-cycle" class="block font-medium text-stone-700 mb-1">Paket Sewa</label>
-            <select id="et-cycle" class="w-full py-2 px-2.5 border border-ivory-200 bg-ivory-50 font-semibold">
-              <option value="Bulanan">Bulanan</option>
-              <option value="Tahunan">Tahunan (1 Tahun)</option>
-            </select>
+            <label for="et-duration" class="block font-medium text-stone-700 mb-1">Durasi Sewa (maks 1 thn)</label>
+            <select id="et-duration" class="w-full py-2 px-2.5 border border-ivory-200 bg-ivory-50 font-semibold"></select>
           </div>
           <div>
             <label for="et-end" class="block font-medium text-stone-700 mb-1">Kontrak Berakhir</label>
@@ -710,6 +716,8 @@
   <script>
     const state = {
       tab: 'home',
+      today: '',
+      roomNotice: '',
       rooms: [],
       facilities: [],
       selectedRoomId: 'RM104',
@@ -744,6 +752,22 @@
       const clean = String(phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
       return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
     };
+    const durationOptionsHtml = (selected = 1) =>
+      Array.from({ length: 12 }, (_, idx) => {
+        const m = idx + 1;
+        const label = m === 12 ? '12 Bulan (1 Tahun)' : `${m} Bulan`;
+        return `<option value="${m}" ${Number(selected) === m ? 'selected' : ''}>${label}</option>`;
+      }).join('');
+    const addMonthsIso = (dateStr, months) => {
+      const [y0, m0, d0] = String(dateStr).slice(0, 10).split('-').map(Number);
+      if (!y0 || !m0 || !d0) return dateStr;
+      const total = y0 * 12 + (m0 - 1) + Number(months || 0);
+      const y = Math.floor(total / 12);
+      const m = (total % 12) + 1;
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const d = Math.min(d0, lastDay);
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    };
 
     function goTab(id) {
       state.tab = id;
@@ -772,6 +796,7 @@
     /* ================= 1. BERANDA ================= */
     async function loadDashboard() {
       const d = await (await fetch('/api/dashboard')).json();
+      state.today = d.today || '';
       document.getElementById('sidebar-kos-name').textContent = d.kos.PropertyName;
       document.getElementById('sidebar-owner').textContent = d.kos.OwnerName;
       document.getElementById('home-month-badge').textContent = d.month_label;
@@ -782,7 +807,7 @@
       document.getElementById('home-rev-pct').textContent = `${pct}% tercapai`;
       document.getElementById('home-rev-bar').style.width = `${pct}%`;
       document.getElementById('home-pay-lunas').textContent = `${d.billing.paid_count || 0} Lunas`;
-      document.getElementById('home-pay-pending').textContent = `${d.billing.pending_count || 0} Verifikasi`;
+      document.getElementById('home-pay-pending').textContent = `${d.billing.pending_count || 0} Belum/Verif`;
       document.getElementById('home-pay-overdue').textContent = `${d.billing.overdue_count || 0} Nunggak`;
 
       const occPct = Math.round((d.rooms.occupied / Math.max(1, d.rooms.total)) * 100);
@@ -795,17 +820,24 @@
       document.getElementById('home-attention-payments').innerHTML = d.attention_payments.length
         ? d.attention_payments.map((p) => {
             const isPending = p.PaymentStatus === 'Pending';
-            const msg = `Halo ${p.UserName}, mengingatkan tagihan sewa Kamar #${p.RoomNumber} Kos Harmoni Malang bulan Desember sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}). Terima kasih.`;
+            const isAwaitingVerify = isPending && Boolean(p.PaymentDate);
+            const periodLabel = String(p.PaymentPeriod || '').slice(0, 7);
+            const msg = `Halo ${p.UserName}, mengingatkan tagihan sewa Kamar #${p.RoomNumber} Kos Harmoni Malang bulan ${periodLabel} sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}). Terima kasih.`;
+            const statusText = isAwaitingVerify
+              ? 'Menunggu verifikasi transfer'
+              : isPending
+              ? `Belum bayar · Tempo ${p.DueDate}`
+              : `Telat ${p.OverdueDays} hari`;
             return `
               <div class="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
                   <div class="font-semibold text-stone-900">Kamar #${p.RoomNumber} · ${esc(p.UserName)}</div>
                   <div class="font-mono text-[11px] ${isPending ? 'text-amber-700' : 'text-red-700'} mt-0.5">
-                    ${isPending ? 'Menunggu verifikasi transfer' : `Telat ${p.OverdueDays} hari`} · ${fmtIDR(p.TotalBill)}
+                    ${statusText} · ${fmtIDR(p.TotalBill)}
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  ${isPending
+                  ${isAwaitingVerify
                     ? `<button type="button" onclick="verifyPayment('${p.PaymentID}')" class="kos-gold-btn px-3 py-1 font-bold rounded-sm cursor-pointer">Terima</button>`
                     : `<a href="${waLink(p.UserNumber, msg)}" target="_blank" class="px-2.5 py-1 bg-emerald-600 text-white font-semibold rounded-sm">Ingatkan WA</a>
                        <button type="button" onclick="verifyPayment('${p.PaymentID}')" class="px-2.5 py-1 bg-obsidian-950 text-amber-300 font-semibold rounded-sm cursor-pointer">Lunas</button>`
@@ -943,6 +975,7 @@
 
     function selectRoom(id) {
       state.selectedRoomId = id;
+      state.roomNotice = '';
       renderRoomGrid();
       renderRoomDetail();
     }
@@ -1022,9 +1055,10 @@
           <div class="p-3 bg-ivory-100 border border-ivory-200 text-xs space-y-2">
             <div>
               <div class="font-semibold text-stone-900">${r.RentStatus === 'Booked' ? 'Calon Penghuni (Booking DP)' : 'Penghuni Aktif'}: ${esc(r.TenantName)}</div>
-              <div class="font-mono text-stone-600 mt-0.5">Periode: ${esc(r.StartDate)} s/d ${esc(r.EndDate)}</div>
+              <div class="font-mono text-stone-600 mt-0.5">Periode: ${esc(r.StartDate)} s/d ${esc(r.EndDate)}${r.DurationMonths ? ` (${r.DurationMonths} bln)` : ''}</div>
               ${r.RentStatus === 'Booked' ? `<div class="font-mono text-sky-800 font-semibold mt-0.5">DP Masuk: ${fmtIDR(r.DepositAmount)}</div>` : ''}
             </div>
+            ${state.roomNotice ? `<div class="font-mono text-[11px] px-2 py-1 border bg-emerald-50 border-emerald-200 text-emerald-800">${esc(state.roomNotice)}</div>` : ''}
             <div class="flex flex-wrap gap-2 pt-1">
               ${r.RentStatus === 'Booked' ? `
                 <button type="button" onclick="changeRoomStatus('${r.RoomID}','Occupied')" class="kos-gold-btn px-3 py-1.5 font-bold rounded-sm cursor-pointer">Konfirmasi Masuk</button>
@@ -1071,9 +1105,10 @@
               <input id="bk-em-name" type="text" placeholder="Nama Ortu/Wali" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
               <input id="bk-em-phone" type="text" placeholder="HP Darurat Ortu" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
             </div>
-            <div id="bk-date-grid" class="grid grid-cols-1 gap-2">
-              <div><label class="text-[10px] text-stone-500">Tanggal Masuk</label><input id="bk-start" type="date" value="2026-12-20" class="w-full py-1.5 px-2 font-mono border border-ivory-200" required /></div>
-              <div id="bk-dp-wrap" class="hidden"><label class="text-[10px] text-stone-500">DP Booking (Rp)</label><input id="bk-dp" type="number" min="1" value="500000" class="w-full py-1.5 px-2 font-mono border border-ivory-200" /></div>
+            <div id="bk-date-grid" class="grid grid-cols-2 gap-2">
+              <div><label class="text-[10px] text-stone-500">Tanggal Masuk</label><input id="bk-start" type="date" value="${esc(state.today || '2026-12-20')}" class="w-full py-1.5 px-2 font-mono border border-ivory-200" required /></div>
+              <div><label class="text-[10px] text-stone-500">Durasi Sewa</label><select id="bk-duration" class="w-full py-1.5 px-2 border border-ivory-200 bg-white">${durationOptionsHtml(1)}</select></div>
+              <div id="bk-dp-wrap" class="hidden col-span-2"><label class="text-[10px] text-stone-500">DP Booking (Rp)</label><input id="bk-dp" type="number" min="1" value="500000" class="w-full py-1.5 px-2 font-mono border border-ivory-200" /></div>
             </div>
             <button id="bk-submit-btn" type="submit" class="kos-gold-btn w-full py-2 font-bold rounded-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed" disabled>Simpan Penghuni</button>
             <div id="bk-msg" class="hidden font-mono text-[11px] p-2 border"></div>
@@ -1094,11 +1129,12 @@
     }
 
     async function changeRoomStatus(roomId, status) {
-      await fetch('/api/rooms/status', {
+      const res = await (await fetch('/api/rooms/status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ RoomID: roomId, RoomStatus: status })
-      });
+      })).json();
+      state.roomNotice = status === 'Occupied' && res.ok ? (res.message || '') : '';
       await refreshCore();
     }
 
@@ -1257,15 +1293,12 @@
       const mode = document.getElementById('bk-mode')?.value;
       const dpWrap = document.getElementById('bk-dp-wrap');
       const dpInput = document.getElementById('bk-dp');
-      const grid = document.getElementById('bk-date-grid');
       const btn = document.getElementById('bk-submit-btn');
-      if (!dpWrap || !dpInput || !grid || !btn) return;
+      if (!dpWrap || !dpInput || !btn) return;
 
       const isBooking = mode === 'Booked';
       dpWrap.classList.toggle('hidden', !isBooking);
       dpInput.required = isBooking;
-      grid.classList.toggle('grid-cols-2', isBooking);
-      grid.classList.toggle('grid-cols-1', !isBooking);
       btn.textContent = isBooking ? 'Simpan Booking DP' : 'Simpan Penghuni';
     }
 
@@ -1273,7 +1306,7 @@
       e.preventDefault();
       const mode = document.getElementById('bk-mode').value;
       const start = document.getElementById('bk-start').value;
-      const endYear = Number(start.slice(0, 4)) + 1;
+      const duration = Number(document.getElementById('bk-duration').value || 1);
       const deposit = mode === 'Booked' ? Number(document.getElementById('bk-dp').value || 0) : 0;
       const res = await (await fetch('/api/rooms/booking', {
         method: 'POST',
@@ -1290,11 +1323,13 @@
           EmergencyContactName: document.getElementById('bk-em-name').value,
           EmergencyContactPhone: document.getElementById('bk-em-phone').value,
           StartDate: start,
-          EndDate: `${endYear}${start.slice(4)}`,
+          DurationMonths: duration,
+          EndDate: addMonthsIso(start, duration),
           DepositAmount: deposit
         })
       })).json();
       if (res.ok) {
+        state.roomNotice = res.message || '';
         await refreshCore();
       } else {
         const msg = document.getElementById('bk-msg');
@@ -1332,7 +1367,7 @@
       let list = state.tenants.filter((t) => {
         if (state.tenantFilter !== 'all' && t.RentStatus !== state.tenantFilter) return false;
         if (q) {
-          const hay = `${t.UserName} kamar ${t.RoomNumber} ${t.Province} ${t.City} ${t.AddressDetail} ${t.UserNumber} ${t.BillingCycle} ${t.EmergencyContactName}`.toLowerCase();
+          const hay = `${t.UserName} kamar ${t.RoomNumber} ${t.Province} ${t.City} ${t.AddressDetail} ${t.UserNumber} ${t.BillingCycle} ${t.DurationMonths} bln ${t.DurationMonths} bulan ${t.EmergencyContactName}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1352,7 +1387,9 @@
           : t.RentStatus === 'Booked' ? 'bg-sky-50 text-sky-800 border-sky-200'
           : 'bg-stone-100 text-stone-600 border-stone-200';
         const label = t.RentStatus === 'Active' ? 'Aktif' : t.RentStatus === 'Booked' ? 'Booking DP' : 'Alumni';
-        const cycleBadge = t.BillingCycle === 'Tahunan'
+        const dur = Number(t.DurationMonths || 1);
+        const durText = dur === 12 ? '12 bln (Tahunan)' : `${dur} bln`;
+        const cycleBadge = dur === 12
           ? 'bg-obsidian-950 text-amber-300'
           : 'bg-ivory-100 text-stone-700 border border-ivory-200';
         return `
@@ -1368,9 +1405,9 @@
             <div class="grid grid-cols-2 gap-2 font-mono text-[11px] border-y border-ivory-200 py-2.5">
               <div><span class="text-stone-400">WA:</span> ${esc(t.UserNumber)}</div>
               <div><span class="text-stone-400">KTP:</span> ${esc(t.UserNationalID)}</div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-stone-400">Paket:</span>
-                <span class="px-1.5 py-0.5 text-[10px] font-semibold ${cycleBadge}">${esc(t.BillingCycle)}</span>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-stone-400">Durasi:</span>
+                <span class="px-1.5 py-0.5 text-[10px] font-semibold ${cycleBadge}">${durText}</span>
                 <span class="text-stone-400">(Tgl ${t.DueDay})</span>
               </div>
               <div><span class="text-stone-400">s/d:</span> ${esc(t.EndDate)}</div>
@@ -1397,7 +1434,7 @@
       document.getElementById('et-rent-id').value = t.RentID;
       document.getElementById('et-user-id').value = t.UserID;
       document.getElementById('et-start-date').value = t.StartDate;
-      document.getElementById('et-cycle').value = t.BillingCycle;
+      document.getElementById('et-duration').innerHTML = durationOptionsHtml(t.DurationMonths || 1);
       document.getElementById('et-end').value = t.EndDate;
       document.getElementById('et-rate').value = t.MonthlyRate;
       document.getElementById('et-dueday').value = t.DueDay;
@@ -1417,28 +1454,22 @@
       document.getElementById('edit-tenant-modal').classList.add('hidden');
     }
 
-    // Auto-suggest 1-year EndDate when switching Bulanan -> Tahunan
-    document.getElementById('et-cycle').addEventListener('change', (e) => {
+    document.getElementById('et-duration').addEventListener('change', (e) => {
       const start = document.getElementById('et-start-date').value;
       if (!start) return;
-      const d = new Date(start + 'T00:00:00');
-      if (e.target.value === 'Tahunan') {
-        d.setFullYear(d.getFullYear() + 1);
-      } else {
-        d.setMonth(d.getMonth() + 6);
-      }
-      document.getElementById('et-end').value = d.toISOString().slice(0, 10);
+      document.getElementById('et-end').value = addMonthsIso(start, Number(e.target.value || 1));
     });
 
     document.getElementById('edit-tenant-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const duration = Number(document.getElementById('et-duration').value || 1);
       const res = await (await fetch('/api/tenants/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           RentID: document.getElementById('et-rent-id').value,
           UserID: document.getElementById('et-user-id').value,
-          BillingCycle: document.getElementById('et-cycle').value,
+          DurationMonths: duration,
           EndDate: document.getElementById('et-end').value,
           MonthlyRate: document.getElementById('et-rate').value,
           DueDay: document.getElementById('et-dueday').value,
@@ -1509,7 +1540,32 @@
       monthSel.value = months.includes(prev) ? prev : 'all';
       state.payMonth = monthSel.value;
 
+      const genInput = document.getElementById('pay-gen-month');
+      if (genInput && !genInput.value) {
+        genInput.value = state.today ? state.today.slice(0, 7) : (months[0] || new Date().toISOString().slice(0, 7));
+      }
+
       renderPayments();
+    }
+
+    async function generateMonthlyBills() {
+      const month = document.getElementById('pay-gen-month')?.value;
+      const msgEl = document.getElementById('pay-gen-msg');
+      if (!month) return;
+      const res = await (await fetch('/api/payments/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ Month: month })
+      })).json();
+      if (msgEl) {
+        msgEl.className = res.ok
+          ? (res.created > 0
+              ? 'font-mono text-[11px] px-3 py-2 border bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'font-mono text-[11px] px-3 py-2 border bg-ivory-50 border-ivory-200 text-stone-700')
+          : 'font-mono text-[11px] px-3 py-2 border bg-obsidian-950 border-orange-500 text-amber-300';
+        msgEl.textContent = res.ok ? res.message : (res.error || 'Gagal membuat tagihan.');
+      }
+      if (res.ok) await refreshCore();
     }
 
     function renderPayments() {
@@ -1520,7 +1576,7 @@
         Pending: baseByMonth.filter((p) => p.PaymentStatus === 'Pending').length,
         Paid: baseByMonth.filter((p) => p.PaymentStatus === 'Paid').length
       };
-      const labels = { all: 'Semua', Overdue: 'Nunggak', Pending: 'Verifikasi', Paid: 'Lunas' };
+      const labels = { all: 'Semua', Overdue: 'Nunggak', Pending: 'Belum/Verif', Paid: 'Lunas' };
 
       document.querySelectorAll('[data-pay-filter]').forEach((btn) => {
         const key = btn.getAttribute('data-pay-filter');
@@ -1553,13 +1609,17 @@
       const visible = list.slice(0, state.payLimit);
 
       document.getElementById('payment-list').innerHTML = visible.map((p) => {
+        const isAwaitingVerify = p.PaymentStatus === 'Pending' && Boolean(p.PaymentDate);
+        const isUnpaidPending = p.PaymentStatus === 'Pending' && !p.PaymentDate;
         const badge = p.PaymentStatus === 'Paid' ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : p.PaymentStatus === 'Pending' ? 'bg-amber-50 text-amber-900 border-amber-300'
+          : isAwaitingVerify ? 'bg-amber-50 text-amber-900 border-amber-300'
+          : isUnpaidPending ? 'bg-stone-100 text-stone-800 border-stone-300'
           : 'bg-red-50 text-red-800 border-red-200';
         const label = p.PaymentStatus === 'Paid' ? 'Lunas'
-          : p.PaymentStatus === 'Pending' ? 'Verifikasi'
+          : isAwaitingVerify ? 'Verifikasi'
+          : isUnpaidPending ? 'Belum Bayar'
           : `Nunggak (${p.OverdueDays} hari)`;
-        const msg = `Halo ${p.UserName}, mengingatkan tagihan Kamar #${p.RoomNumber} bulan ${p.PaymentPeriod.slice(0,7)} sebesar ${fmtIDR(p.TotalBill)}. Mohon segera dikonfirmasi ya. Terima kasih.`;
+        const msg = `Halo ${p.UserName}, mengingatkan tagihan Kamar #${p.RoomNumber} bulan ${p.PaymentPeriod.slice(0,7)} sebesar ${fmtIDR(p.TotalBill)} (jatuh tempo ${p.DueDate}). Mohon segera dikonfirmasi ya. Terima kasih.`;
         return `
           <div class="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div class="space-y-0.5">
@@ -1574,8 +1634,8 @@
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-mono text-sm font-bold text-stone-950 mr-1">${fmtIDR(p.TotalBill)}</span>
-              ${p.PaymentStatus === 'Pending' ? `<button type="button" onclick="verifyPayment('${p.PaymentID}')" class="kos-gold-btn px-3 py-1 font-bold rounded-sm cursor-pointer">Terima</button>` : ''}
-              ${p.PaymentStatus === 'Overdue' ? `
+              ${isAwaitingVerify ? `<button type="button" onclick="verifyPayment('${p.PaymentID}')" class="kos-gold-btn px-3 py-1 font-bold rounded-sm cursor-pointer">Terima</button>` : ''}
+              ${(isUnpaidPending || p.PaymentStatus === 'Overdue') ? `
                 <a href="${waLink(p.UserNumber, msg)}" target="_blank" class="px-2.5 py-1 bg-emerald-600 text-white font-semibold rounded-sm">WA Tagih</a>
                 <button type="button" onclick="verifyPayment('${p.PaymentID}')" class="px-2.5 py-1 bg-obsidian-950 text-amber-300 font-semibold rounded-sm cursor-pointer">Lunas</button>
               ` : ''}

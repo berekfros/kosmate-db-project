@@ -13,6 +13,7 @@ Or save DATABASE_URL in .env and run:
 from datetime import date, datetime
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import calendar
 import csv
 import io
 import json
@@ -32,8 +33,145 @@ BASE_DIR = pathlib.Path(__file__).resolve().parent
 SQL_DIR = BASE_DIR / "sql"
 WEB_DIR = BASE_DIR / "web"
 DB_PATH = BASE_DIR / "kosmate.db"
-CURRENT_MONTH = "2026-12-01"
-TODAY_STR = "2026-12-19"
+
+
+def today_date():
+    return date.today()
+
+
+def today_str():
+    return today_date().isoformat()
+
+
+def current_month_str():
+    return today_date().replace(day=1).isoformat()
+
+
+def parse_iso_date(val):
+    if isinstance(val, date):
+        return val
+    return date.fromisoformat(str(val)[:10])
+
+
+def add_months(d, months):
+    total = (d.year * 12 + (d.month - 1)) + int(months)
+    year, month0 = divmod(total, 12)
+    month = month0 + 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(d.day, last_day))
+
+
+def compute_duration_months(start_val, end_val):
+    start = parse_iso_date(start_val)
+    end = parse_iso_date(end_val)
+    months = (end.year - start.year) * 12 + (end.month - start.month)
+    if end.day - start.day >= 15:
+        months += 1
+    return max(1, min(12, months))
+
+
+def month_due_date(period_date, start_date, due_day):
+    last_day = calendar.monthrange(period_date.year, period_date.month)[1]
+    d = date(period_date.year, period_date.month, min(int(due_day), last_day))
+    if period_date.year == start_date.year and period_date.month == start_date.month and start_date > d:
+        return start_date
+    return d
+
+
+def month_label_id(iso_month):
+    names = [
+        "", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    ]
+    y, m = str(iso_month)[:7].split("-")
+    return f"{names[int(m)]} {y}"
+
+
+def sync_overdue_statuses(db):
+    """Mark unpaid auto-generated bills (PaymentDate IS NULL) past DueDate as Overdue."""
+    t_str = today_str()
+    if db.is_pg:
+        db.execute(
+            """
+            UPDATE PAYMENT
+            SET PaymentStatus = 'Overdue'
+            WHERE PaymentStatus = 'Pending' AND PaymentDate IS NULL AND DueDate < CAST(? AS DATE)
+            """,
+            (t_str,),
+        )
+    else:
+        db.execute(
+            """
+            UPDATE PAYMENT
+            SET PaymentStatus = 'Overdue'
+            WHERE PaymentStatus = 'Pending' AND PaymentDate IS NULL AND DueDate < ?
+            """,
+            (t_str,),
+        )
+
+
+def insert_bill_if_missing(db, rent_row, period_date):
+    period_str = period_date.isoformat()
+    exists = db.fetchone_dict(
+        "SELECT PaymentID FROM PAYMENT WHERE RentID = ? AND PaymentPeriod = ?",
+        (rent_row["RentID"], period_str),
+    )
+    if exists:
+        return False
+    start = parse_iso_date(rent_row["StartDate"])
+    due = month_due_date(period_date, start, rent_row["DueDay"])
+    status = "Overdue" if due.isoformat() < today_str() else "Pending"
+    pid = next_id(db, "PAYMENT", "PaymentID", "PAY")
+    db.execute(
+        """
+        INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus)
+        VALUES (?, ?, ?, ?, NULL, ?, 0, '-', 'Transfer', ?)
+        """,
+        (pid, rent_row["RentID"], period_str, due.isoformat(), float(rent_row["MonthlyRate"]), status),
+    )
+    return True
+
+
+def contract_period_dates(rent_row):
+    start = parse_iso_date(rent_row["StartDate"])
+    end = parse_iso_date(rent_row["EndDate"])
+    months = compute_duration_months(start, end)
+    first = date(start.year, start.month, 1)
+    return [add_months(first, i) for i in range(months)]
+
+
+def generate_bills_for_month(db, year_month):
+    """Auto-create unpaid bills for every Active contract covering YYYY-MM."""
+    y, m = str(year_month)[:7].split("-")
+    target = date(int(y), int(m), 1)
+    active_rents = db.fetchall_dicts(
+        "SELECT RentID, StartDate, EndDate, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentStatus = 'Active'"
+    )
+    created = 0
+    for r in active_rents:
+        if target in contract_period_dates(r):
+            if insert_bill_if_missing(db, r, target):
+                created += 1
+    sync_overdue_statuses(db)
+    return created
+
+
+def generate_bills_for_rent_up_to(db, rent_id, max_month_str):
+    r = db.fetchone_dict(
+        "SELECT RentID, StartDate, EndDate, DueDay, MonthlyRate, RentStatus FROM RENT WHERE RentID = ?",
+        (rent_id,),
+    )
+    if not r or r["RentStatus"] != "Active":
+        return 0
+    max_d = parse_iso_date(max_month_str).replace(day=1)
+    periods = contract_period_dates(r)
+    created = 0
+    for p in periods:
+        if p == periods[0] or p <= max_d:
+            if insert_bill_if_missing(db, r, p):
+                created += 1
+    sync_overdue_statuses(db)
+    return created
 
 ALLOWED_TABLES = {
     "OWNER",
@@ -336,7 +474,11 @@ class KosmateHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/dashboard":
+            t_str = today_str()
+            cur_month = current_month_str()
             with get_db() as db:
+                generate_bills_for_month(db, cur_month[:7])
+                db.commit()
                 kos = db.fetchone_dict(
                     """
                     SELECT p.PropertyID, p.PropertyName, p.Address, o.OwnerName, o.OwnerNumber
@@ -365,7 +507,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     FROM PAYMENT
                     WHERE PaymentPeriod = ?
                     """,
-                    (CURRENT_MONTH,),
+                    (cur_month,),
                 )
                 ticket_counts = db.fetchone_dict(
                     """
@@ -396,7 +538,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     WHERE pay.PaymentPeriod = ? AND pay.PaymentStatus IN ('Overdue', 'Pending')
                     ORDER BY CASE pay.PaymentStatus WHEN 'Overdue' THEN 0 ELSE 1 END, rm.RoomNumber
                     """,
-                    (TODAY_STR, CURRENT_MONTH),
+                    (t_str, cur_month),
                 )
                 open_tickets = db.fetchall_dicts(
                     """
@@ -412,8 +554,8 @@ class KosmateHandler(BaseHTTPRequestHandler):
             self.send_json(
                 {
                     "engine": DB_ENGINE,
-                    "today": TODAY_STR,
-                    "month_label": "Desember 2026",
+                    "today": t_str,
+                    "month_label": month_label_id(cur_month),
                     "kos": kos,
                     "rooms": room_counts,
                     "billing": pay_month,
@@ -480,6 +622,11 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 for r in rows:
                     r["FacilityList"] = rf_map.get(r["RoomID"], [])
                     r["Facilities"] = ", ".join(x["FacilityName"] for x in r["FacilityList"])
+                    r["DurationMonths"] = (
+                        compute_duration_months(r["StartDate"], r["EndDate"])
+                        if r["StartDate"] and r["EndDate"]
+                        else 0
+                    )
             self.send_json({"rooms": rows})
             return
 
@@ -508,11 +655,17 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         rm.RoomNumber
                     """
                 )
+                for row in rows:
+                    row["DurationMonths"] = compute_duration_months(row["StartDate"], row["EndDate"])
             self.send_json({"tenants": rows})
             return
 
         if path == "/api/payments":
+            t_str = today_str()
+            cur_month = current_month_str()
             with get_db() as db:
+                generate_bills_for_month(db, cur_month[:7])
+                db.commit()
                 overdue_expr = (
                     "GREATEST(0, (CAST(? AS DATE) - pay.DueDate))"
                     if db.is_pg
@@ -539,7 +692,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         CASE pay.PaymentStatus WHEN 'Overdue' THEN 0 WHEN 'Pending' THEN 1 ELSE 2 END,
                         rm.RoomNumber
                     """,
-                    (TODAY_STR,),
+                    (t_str,),
                 )
                 active_rents = db.fetchall_dicts(
                     """
@@ -594,7 +747,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     FROM PAYMENT
                     WHERE PaymentPeriod = ? AND PaymentStatus = 'Paid'
                     """,
-                    (CURRENT_MONTH,),
+                    (current_month_str(),),
                 )
                 income_all = db.fetch_scalar(
                     "SELECT COALESCE(SUM(Amount + AddonAmount), 0) FROM PAYMENT WHERE PaymentStatus = 'Paid'"
@@ -623,7 +776,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 total_expense = total_op + total_repair
             self.send_json(
                 {
-                    "month_label": "Desember 2026",
+                    "month_label": month_label_id(current_month_str()),
                     "income_month": income_month,
                     "income_all": income_all,
                     "expense_operational": total_op,
@@ -653,7 +806,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     WHERE pay.PaymentPeriod = ? AND pay.PaymentStatus = 'Paid'
                     ORDER BY pay.PaymentDate
                     """,
-                    (CURRENT_MONTH,),
+                    (current_month_str(),),
                 ):
                     writer.writerow(["PEMASUKAN", r["PaymentDate"], "Sewa Kamar", r["Description"], r["TotalBill"]])
                 for r in db.fetchall_dicts(
@@ -798,6 +951,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 room_id = body["RoomID"]
                 new_status = body["RoomStatus"]
                 with get_db() as db:
+                    t_str = today_str()
                     if new_status == "Available":
                         db.execute(
                             """
@@ -813,17 +967,23 @@ class KosmateHandler(BaseHTTPRequestHandler):
                                 EndDate = CASE WHEN EndDate > ? AND ? > StartDate THEN ? ELSE EndDate END
                             WHERE RoomID = ? AND RentStatus = 'Active'
                             """,
-                            (TODAY_STR, TODAY_STR, TODAY_STR, room_id),
+                            (t_str, t_str, t_str, room_id),
                         )
                         db.execute(
                             "UPDATE RENT SET RentStatus = 'Cancelled' WHERE RoomID = ? AND RentStatus = 'Booked'",
                             (room_id,),
                         )
                     elif new_status == "Occupied":
+                        booked_rows = db.fetchall_dicts(
+                            "SELECT RentID FROM RENT WHERE RoomID = ? AND RentStatus = 'Booked'",
+                            (room_id,),
+                        )
                         db.execute(
                             "UPDATE RENT SET RentStatus = 'Active' WHERE RoomID = ? AND RentStatus = 'Booked'",
                             (room_id,),
                         )
+                        for br in booked_rows:
+                            generate_bills_for_rent_up_to(db, br["RentID"], current_month_str())
                     db.execute(
                         "UPDATE ROOM SET RoomStatus = ? WHERE RoomID = ?",
                         (new_status, room_id),
@@ -990,20 +1150,31 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     mode = body.get("Mode", "Booked")
                     rent_status = "Active" if mode == "Occupied" else "Booked"
                     room_status = "Occupied" if mode == "Occupied" else "Booked"
+                    start_d = parse_iso_date(body["StartDate"])
+                    if "DurationMonths" in body and body["DurationMonths"] not in (None, ""):
+                        duration = int(body["DurationMonths"])
+                    else:
+                        duration = compute_duration_months(start_d, parse_iso_date(body["EndDate"]))
+                    if duration < 1 or duration > 12:
+                        raise ValueError("Durasi sewa harus antara 1 sampai 12 bulan (maksimal 1 tahun).")
+                    end_d = add_months(start_d, duration)
+                    billing_cycle = "Tahunan" if duration == 12 else "Bulanan"
                     deposit = float(body.get("DepositAmount") or 0) if mode == "Booked" else 0.0
                     if mode == "Booked" and deposit <= 0:
                         raise ValueError("Nominal DP Booking harus lebih dari 0.")
                     db.execute(
                         """
                         INSERT INTO RENT (RentID, RoomID, UserID, StartDate, EndDate, BillingCycle, DueDay, DepositAmount, MonthlyRate, RentStatus)
-                        VALUES (?, ?, ?, ?, ?, 'Bulanan', 5, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             rid,
                             body["RoomID"],
                             uid,
-                            body["StartDate"],
-                            body["EndDate"],
+                            start_d.isoformat(),
+                            end_d.isoformat(),
+                            billing_cycle,
+                            min(28, max(1, start_d.day if start_d.day <= 28 else 5)),
                             deposit,
                             float(room["MonthlyPrice"]),
                             rent_status,
@@ -1013,12 +1184,16 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         "UPDATE ROOM SET RoomStatus = ? WHERE RoomID = ?",
                         (room_status, body["RoomID"]),
                     )
+                    bills_created = 0
+                    if rent_status == "Active":
+                        bills_created = generate_bills_for_rent_up_to(db, rid, current_month_str())
                     db.commit()
                 reused_note = " (data penghuni lama dipakai ulang)" if existing_user else ""
+                bill_note = f" + {bills_created} tagihan otomatis dibuat" if bills_created > 0 else ""
                 msg = (
-                    f"Check-in {rid} berhasil! Kamar sekarang Terisi{reused_note}."
+                    f"Check-in {rid} ({duration} bln) berhasil!{reused_note}{bill_note}."
                     if room_status == "Occupied"
-                    else f"Booking {rid} tercatat! Status kamar menjadi Booking (DP){reused_note}."
+                    else f"Booking {rid} ({duration} bln) tercatat! Status kamar menjadi Booking (DP){reused_note}."
                 )
                 self.send_json({"ok": True, "message": msg}, status=201)
             except integrity_errors() as exc:
@@ -1040,6 +1215,27 @@ class KosmateHandler(BaseHTTPRequestHandler):
             try:
                 body = self.read_json()
                 with get_db() as db:
+                    cur_rent = db.fetchone_dict(
+                        "SELECT StartDate, EndDate, RentStatus FROM RENT WHERE RentID = ?",
+                        (body["RentID"],),
+                    )
+                    if not cur_rent:
+                        raise ValueError("Kontrak tidak ditemukan.")
+                    start_d = parse_iso_date(cur_rent["StartDate"])
+                    if "DurationMonths" in body and body["DurationMonths"] not in (None, ""):
+                        duration = int(body["DurationMonths"])
+                        if duration < 1 or duration > 12:
+                            raise ValueError("Durasi sewa harus 1 sampai 12 bulan (maksimal 1 tahun).")
+                        end_d = add_months(start_d, duration)
+                    else:
+                        end_d = parse_iso_date(body["EndDate"])
+                        max_end = add_months(start_d, 12)
+                        if end_d <= start_d:
+                            raise ValueError("Tanggal berakhir harus setelah tanggal masuk.")
+                        if end_d > max_end:
+                            raise ValueError("Durasi sewa maksimal 12 bulan (1 tahun).")
+                        duration = compute_duration_months(start_d, end_d)
+                    billing_cycle = "Tahunan" if duration == 12 else "Bulanan"
                     db.execute(
                         """
                         UPDATE RENT
@@ -1050,8 +1246,8 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         WHERE RentID = ?
                         """,
                         (
-                            body["BillingCycle"],
-                            body["EndDate"],
+                            billing_cycle,
+                            end_d.isoformat(),
                             int(body["DueDay"]),
                             float(body["MonthlyRate"]),
                             body["RentID"],
@@ -1079,8 +1275,29 @@ class KosmateHandler(BaseHTTPRequestHandler):
                                 body["UserID"],
                             ),
                         )
+                    created_bills = 0
+                    if cur_rent["RentStatus"] == "Active":
+                        created_bills = generate_bills_for_rent_up_to(db, body["RentID"], current_month_str())
                     db.commit()
-                self.send_json({"ok": True, "message": "Data kontrak penghuni diperbarui."})
+                extra = f" ({created_bills} tagihan baru otomatis dibuat)" if created_bills > 0 else ""
+                self.send_json({"ok": True, "message": f"Kontrak diperbarui menjadi {duration} bulan{extra}."})
+            except (*integrity_errors(), KeyError, ValueError) as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/payments/generate":
+            try:
+                body = self.read_json()
+                month = str(body.get("Month") or current_month_str()[:7]).strip()[:7]
+                with get_db() as db:
+                    created = generate_bills_for_month(db, month)
+                    db.commit()
+                msg = (
+                    f"{created} tagihan otomatis dibuat untuk {month_label_id(month + '-01')}."
+                    if created > 0
+                    else f"Semua tagihan untuk {month_label_id(month + '-01')} sudah ada."
+                )
+                self.send_json({"ok": True, "created": created, "month": month, "message": msg})
             except (*integrity_errors(), KeyError, ValueError) as exc:
                 self.send_json({"ok": False, "error": str(exc)}, status=400)
             return
@@ -1088,6 +1305,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
         if path == "/api/payments/verify":
             try:
                 body = self.read_json()
+                t_str = today_str()
                 with get_db() as db:
                     db.execute(
                         """
@@ -1103,7 +1321,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                             PaymentDate = COALESCE(PaymentDate, ?)
                         WHERE PaymentID = ?
                         """,
-                        (TODAY_STR, body["PaymentID"]),
+                        (t_str, body["PaymentID"]),
                     )
                     db.commit()
                 self.send_json({"ok": True, "message": f"Pembayaran {body['PaymentID']} telah divalidasi (Lunas)."})
@@ -1119,7 +1337,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     period = body["PaymentPeriod"]
                     due = period[:8] + "05"
                     status = body.get("PaymentStatus", "Paid")
-                    pay_date = body.get("PaymentDate") or (TODAY_STR if status == "Paid" else None)
+                    pay_date = body.get("PaymentDate") or (today_str() if status == "Paid" else None)
                     db.execute(
                         """
                         INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus)
@@ -1160,7 +1378,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                             body["IssueTitle"].strip(),
                             body["IssueDetail"].strip(),
                             float(body.get("RepairCost") or 0),
-                            TODAY_STR,
+                            today_str(),
                         ),
                     )
                     db.commit()
@@ -1173,7 +1391,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
             try:
                 body = self.read_json()
                 with get_db() as db:
-                    resolved = TODAY_STR if body["TicketStatus"] == "Selesai" else None
+                    resolved = today_str() if body["TicketStatus"] == "Selesai" else None
                     db.execute(
                         """
                         UPDATE MAINTENANCE_TICKET
@@ -1214,7 +1432,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         INSERT INTO ANNOUNCEMENT (AnnouncementID, PropertyID, TargetFloor, Title, Body, CreatedAt)
                         VALUES (?, 'PRO01', ?, ?, ?, ?)
                         """,
-                        (aid, target_floor, body["Title"].strip(), body["Body"].strip(), TODAY_STR),
+                        (aid, target_floor, body["Title"].strip(), body["Body"].strip(), today_str()),
                     )
                     db.commit()
                 self.send_json({"ok": True, "message": "Pengumuman dipublikasikan."}, status=201)
@@ -1249,7 +1467,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         """,
                         (
                             eid,
-                            body.get("ExpenseDate") or TODAY_STR,
+                            body.get("ExpenseDate") or today_str(),
                             body["Category"].strip(),
                             body["Description"].strip(),
                             float(body["Amount"]),
