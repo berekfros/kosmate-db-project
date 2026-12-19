@@ -38,7 +38,9 @@ CREATE TABLE USERS (
     UserNumber            VARCHAR(15)  NOT NULL,
     UserEmail             VARCHAR(80)  NOT NULL,
     UserNationalID        CHAR(16)     NOT NULL,
-    Origin                VARCHAR(80)  NOT NULL DEFAULT 'Malang',
+    Province              VARCHAR(60)  NOT NULL DEFAULT '-',
+    City                  VARCHAR(60)  NOT NULL DEFAULT '-',
+    AddressDetail         VARCHAR(200) NOT NULL DEFAULT '-',
     EmergencyContactName  VARCHAR(60)  NOT NULL,
     EmergencyContactPhone VARCHAR(15)  NOT NULL,
 

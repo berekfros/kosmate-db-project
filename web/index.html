@@ -246,7 +246,7 @@
 
           <!-- Search & Sort Toolbar -->
           <div class="bg-white border border-ivory-200 p-3 flex flex-wrap items-center gap-2.5 text-xs">
-            <input id="tenant-search" type="search" placeholder="Cari nama, kamar, asal/kampus, no. WA..." class="flex-1 min-w-[200px] py-1.5 px-3 border border-ivory-200 bg-ivory-50 focus:outline-none focus:border-amber-500" />
+            <input id="tenant-search" type="search" placeholder="Cari nama, kamar, kota, provinsi, alamat..." class="flex-1 min-w-[200px] py-1.5 px-3 border border-ivory-200 bg-ivory-50 focus:outline-none focus:border-amber-500" />
             <select id="tenant-sort" aria-label="Urutkan penghuni" class="py-1.5 px-2.5 border border-ivory-200 bg-white font-medium text-stone-700 focus:outline-none focus:border-amber-500">
               <option value="room">Urut: Nomor Kamar</option>
               <option value="name">Urut: Nama A-Z</option>
@@ -648,6 +648,21 @@
         </div>
 
         <div class="pt-2 border-t border-ivory-200 space-y-2.5">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="et-province" class="block font-medium text-stone-700 mb-1">Provinsi</label>
+              <select id="et-province" onchange="syncCityDatalist('et-province','et-city-list')" class="w-full py-2 px-2 border border-ivory-200 bg-ivory-50"></select>
+            </div>
+            <div>
+              <label for="et-city" class="block font-medium text-stone-700 mb-1">Kota / Kabupaten</label>
+              <input id="et-city" list="et-city-list" type="text" placeholder="Contoh: Kota Malang" class="w-full py-2 px-2.5 border border-ivory-200 bg-white" required />
+              <datalist id="et-city-list"></datalist>
+            </div>
+          </div>
+          <div>
+            <label for="et-address" class="block font-medium text-stone-700 mb-1">Detail Alamat</label>
+            <input id="et-address" type="text" placeholder="Jalan, No., RT/RW, Kel/Kec" class="w-full py-2 px-2.5 border border-ivory-200 bg-white" required />
+          </div>
           <div>
             <label for="et-phone" class="block font-medium text-stone-700 mb-1">No. WA Penghuni</label>
             <input id="et-phone" type="text" class="w-full py-2 px-2.5 font-mono border border-ivory-200 bg-white" required />
@@ -696,6 +711,7 @@
     const state = {
       tab: 'home',
       rooms: [],
+      facilities: [],
       selectedRoomId: 'RM104',
       tenants: [],
       tenantFilter: 'Active',
@@ -821,9 +837,67 @@
       Booked:      { card: 'bg-sky-50 border-sky-400 text-sky-950',             dot: 'bg-sky-500',     label: 'Booking DP' }
     };
 
+    /* ================= REFERENSI PROVINSI & KOTA ================= */
+    const ID_REGIONS = {
+      'Aceh': ['Kota Banda Aceh', 'Kota Lhokseumawe', 'Kab. Aceh Besar'],
+      'Sumatera Utara': ['Kota Medan', 'Kota Binjai', 'Kota Pematangsiantar', 'Kab. Deli Serdang'],
+      'Sumatera Barat': ['Kota Padang', 'Kota Bukittinggi', 'Kota Payakumbuh'],
+      'Riau': ['Kota Pekanbaru', 'Kota Dumai', 'Kab. Kampar'],
+      'Kepulauan Riau': ['Kota Batam', 'Kota Tanjungpinang', 'Kab. Bintan'],
+      'Jambi': ['Kota Jambi', 'Kota Sungai Penuh'],
+      'Sumatera Selatan': ['Kota Palembang', 'Kota Lubuklinggau', 'Kota Prabumulih'],
+      'Bengkulu': ['Kota Bengkulu'],
+      'Lampung': ['Kota Bandar Lampung', 'Kota Metro', 'Kab. Lampung Selatan'],
+      'Kepulauan Bangka Belitung': ['Kota Pangkalpinang'],
+      'Banten': ['Kota Tangerang', 'Kota Tangerang Selatan', 'Kota Serang', 'Kota Cilegon', 'Kab. Tangerang'],
+      'DKI Jakarta': ['Jakarta Pusat', 'Jakarta Selatan', 'Jakarta Timur', 'Jakarta Barat', 'Jakarta Utara', 'Kepulauan Seribu'],
+      'Jawa Barat': ['Kota Bandung', 'Kota Bekasi', 'Kota Bogor', 'Kota Depok', 'Kota Cimahi', 'Kota Cirebon', 'Kota Sukabumi', 'Kota Tasikmalaya', 'Kab. Bandung', 'Kab. Bogor', 'Kab. Bekasi', 'Kab. Karawang'],
+      'Jawa Tengah': ['Kota Semarang', 'Kota Surakarta', 'Kota Magelang', 'Kota Salatiga', 'Kota Pekalongan', 'Kota Tegal', 'Kab. Banyumas', 'Kab. Kudus', 'Kab. Klaten'],
+      'DI Yogyakarta': ['Kota Yogyakarta', 'Kab. Sleman', 'Kab. Bantul', 'Kab. Kulon Progo', 'Kab. Gunungkidul'],
+      'Jawa Timur': ['Kota Malang', 'Kab. Malang', 'Kota Batu', 'Kota Surabaya', 'Kab. Sidoarjo', 'Kab. Gresik', 'Kota Kediri', 'Kab. Kediri', 'Kota Blitar', 'Kab. Blitar', 'Kota Madiun', 'Kab. Madiun', 'Kota Mojokerto', 'Kota Pasuruan', 'Kota Probolinggo', 'Kab. Jember', 'Kab. Banyuwangi', 'Kab. Tulungagung', 'Kab. Lumajang', 'Kab. Lamongan', 'Kab. Jombang', 'Kab. Bojonegoro', 'Kab. Tuban', 'Kab. Nganjuk', 'Kab. Ponorogo'],
+      'Bali': ['Kota Denpasar', 'Kab. Badung', 'Kab. Gianyar', 'Kab. Buleleng', 'Kab. Tabanan'],
+      'Nusa Tenggara Barat': ['Kota Mataram', 'Kota Bima', 'Kab. Lombok Barat'],
+      'Nusa Tenggara Timur': ['Kota Kupang', 'Kab. Manggarai Barat'],
+      'Kalimantan Barat': ['Kota Pontianak', 'Kota Singkawang'],
+      'Kalimantan Tengah': ['Kota Palangkaraya'],
+      'Kalimantan Selatan': ['Kota Banjarmasin', 'Kota Banjarbaru'],
+      'Kalimantan Timur': ['Kota Samarinda', 'Kota Balikpapan', 'Kota Bontang'],
+      'Kalimantan Utara': ['Kota Tarakan'],
+      'Sulawesi Utara': ['Kota Manado', 'Kota Bitung'],
+      'Sulawesi Tengah': ['Kota Palu'],
+      'Sulawesi Selatan': ['Kota Makassar', 'Kota Parepare', 'Kota Palopo'],
+      'Sulawesi Tenggara': ['Kota Kendari', 'Kota Baubau'],
+      'Gorontalo': ['Kota Gorontalo'],
+      'Sulawesi Barat': ['Kab. Mamuju'],
+      'Maluku': ['Kota Ambon'],
+      'Maluku Utara': ['Kota Ternate'],
+      'Papua': ['Kota Jayapura'],
+      'Papua Barat': ['Kab. Manokwari'],
+      'Papua Selatan': ['Kab. Merauke'],
+      'Papua Tengah': ['Kab. Nabire'],
+      'Papua Pegunungan': ['Kab. Jayawijaya'],
+      'Papua Barat Daya': ['Kota Sorong']
+    };
+
+    function provinceOptionsHtml(selected) {
+      return '<option value="">Pilih Provinsi</option>' +
+        Object.keys(ID_REGIONS).map((p) =>
+          `<option value="${esc(p)}"${p === selected ? ' selected' : ''}>${esc(p)}</option>`
+        ).join('');
+    }
+
+    function syncCityDatalist(provId, listId) {
+      const prov = document.getElementById(provId)?.value || '';
+      const dl = document.getElementById(listId);
+      if (!dl) return;
+      const cities = ID_REGIONS[prov] || [];
+      dl.innerHTML = cities.map((c) => `<option value="${esc(c)}"></option>`).join('');
+    }
+
     async function loadRooms() {
-      const data = await (await fetch('/api/rooms')).json();
-      state.rooms = data.rooms;
+      const [rmRes, facRes] = await Promise.all([fetch('/api/rooms'), fetch('/api/facilities')]);
+      state.rooms = (await rmRes.json()).rooms;
+      state.facilities = (await facRes.json()).facilities;
       renderRoomGrid();
       renderRoomDetail();
 
@@ -878,8 +952,22 @@
       const r = state.rooms.find((x) => x.RoomID === state.selectedRoomId) || state.rooms[0];
       if (!r) return;
       const st = ROOM_STYLE[r.RoomStatus] || ROOM_STYLE.Available;
-      const chips = r.Facilities.split(',').map((s) => s.trim()).filter(Boolean)
-        .map((f) => `<span class="px-2 py-0.5 text-[11px] bg-ivory-100 border border-ivory-200 text-stone-700">${esc(f)}</span>`).join('');
+      const facList = Array.isArray(r.FacilityList) ? r.FacilityList : [];
+      const chips = facList.length
+        ? facList.map((f) => {
+            const dmg = f.Conditions === 'Damaged' ? 'border-orange-400 bg-orange-50 text-orange-900' : 'border-ivory-200 bg-ivory-100 text-stone-700';
+            return `
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] border ${dmg}">
+                ${esc(f.FacilityName)}
+                <button type="button" title="Hapus tag ${esc(f.FacilityName)}" onclick="removeFacilityTag('${r.RoomID}','${esc(f.FacilityID)}')" class="text-stone-400 hover:text-rose-600 font-bold leading-none cursor-pointer">×</button>
+              </span>
+            `;
+          }).join('')
+        : '<span class="text-[11px] text-stone-400">Belum ada fasilitas.</span>';
+
+      const facOpts = state.facilities
+        .map((f) => `<option value="${esc(f.FacilityName)}"></option>`)
+        .join('');
 
       document.getElementById('room-detail-panel').innerHTML = `
         <div class="flex items-center justify-between">
@@ -895,9 +983,20 @@
           <div><div class="text-stone-500">Tipe Kamar</div><div class="font-medium text-sm mt-0.5">${esc(r.RoomType)} · Lantai ${r.Floor}</div></div>
         </div>
 
-        <div>
-          <div class="text-xs font-medium text-stone-500 mb-1.5">Fasilitas</div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-stone-500">Fasilitas (${facList.length})</span>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-stone-600 cursor-pointer select-none">
+              <input id="fac-apply-floor" type="checkbox" checked class="accent-amber-600" />
+              Semua kamar Lt.${r.Floor}
+            </label>
+          </div>
           <div class="flex flex-wrap gap-1.5">${chips}</div>
+          <form onsubmit="addFacilityTag(event, '${r.RoomID}')" class="flex items-center gap-1.5 pt-1 text-xs">
+            <input id="fac-new-name" list="fac-options" type="text" placeholder="Tambah tag (mis. TV, Balkon)" class="flex-1 min-w-0 py-1 px-2 border border-ivory-200 bg-ivory-50 focus:outline-none focus:border-amber-500" required />
+            <datalist id="fac-options">${facOpts}</datalist>
+            <button type="submit" class="px-2.5 py-1 bg-obsidian-950 text-amber-300 font-semibold rounded-sm cursor-pointer shrink-0">+ Tag</button>
+          </form>
         </div>
 
         ${r.TenantName ? `
@@ -942,6 +1041,14 @@
             <input id="bk-name" type="text" placeholder="Nama penghuni" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
             <input id="bk-phone" type="text" placeholder="No. WA aktif" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
             <div class="grid grid-cols-2 gap-2">
+              <select id="bk-province" onchange="syncCityDatalist('bk-province','bk-city-list')" class="w-full py-1.5 px-2 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required>${provinceOptionsHtml('')}</select>
+              <div>
+                <input id="bk-city" list="bk-city-list" type="text" placeholder="Kota / Kabupaten" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
+                <datalist id="bk-city-list"></datalist>
+              </div>
+            </div>
+            <input id="bk-address" type="text" placeholder="Detail alamat (jalan, RT/RW, kel/kec)" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
+            <div class="grid grid-cols-2 gap-2">
               <input id="bk-em-name" type="text" placeholder="Nama Ortu/Wali" class="w-full py-1.5 px-2.5 border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
               <input id="bk-em-phone" type="text" placeholder="HP Darurat Ortu" class="w-full py-1.5 px-2.5 font-mono border border-ivory-200 bg-stone-50 disabled:opacity-60 disabled:cursor-not-allowed" disabled required />
             </div>
@@ -976,10 +1083,41 @@
       await refreshCore();
     }
 
+    async function addFacilityTag(e, roomId) {
+      e.preventDefault();
+      const input = document.getElementById('fac-new-name');
+      const name = input.value.trim();
+      if (!name) return;
+      const applyFloor = Boolean(document.getElementById('fac-apply-floor')?.checked);
+      const res = await (await fetch('/api/rooms/facility/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ RoomID: roomId, FacilityName: name, ApplyToFloor: applyFloor })
+      })).json();
+      if (!res.ok) {
+        alert(res.error || 'Gagal menambah tag fasilitas.');
+        return;
+      }
+      await loadRooms();
+    }
+
+    async function removeFacilityTag(roomId, facId) {
+      const applyFloor = Boolean(document.getElementById('fac-apply-floor')?.checked);
+      const r = state.rooms.find((x) => x.RoomID === roomId);
+      const label = applyFloor && r ? `semua kamar Lantai ${r.Floor}` : `Kamar #${r?.RoomNumber || ''}`;
+      if (!confirm(`Hapus tag fasilitas ini dari ${label}?`)) return;
+      await fetch('/api/rooms/facility/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ RoomID: roomId, FacilityID: facId, ApplyToFloor: applyFloor })
+      });
+      await loadRooms();
+    }
+
     let nikAutoFilled = false;
 
     function setBookingFieldsDisabled(disabled) {
-      ['bk-name', 'bk-phone', 'bk-em-name', 'bk-em-phone'].forEach((id) => {
+      ['bk-name', 'bk-phone', 'bk-province', 'bk-city', 'bk-address', 'bk-em-name', 'bk-em-phone'].forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
         el.disabled = disabled;
@@ -989,10 +1127,11 @@
     }
 
     function clearBookingIdentityFields() {
-      ['bk-name', 'bk-phone', 'bk-em-name', 'bk-em-phone'].forEach((id) => {
+      ['bk-name', 'bk-phone', 'bk-province', 'bk-city', 'bk-address', 'bk-em-name', 'bk-em-phone'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
+      syncCityDatalist('bk-province', 'bk-city-list');
     }
 
     async function onNikInput() {
@@ -1036,6 +1175,10 @@
       const u = data.user;
       document.getElementById('bk-name').value = u.UserName || '';
       document.getElementById('bk-phone').value = u.UserNumber || '';
+      document.getElementById('bk-province').value = u.Province || '';
+      syncCityDatalist('bk-province', 'bk-city-list');
+      document.getElementById('bk-city').value = u.City || '';
+      document.getElementById('bk-address').value = u.AddressDetail || '';
       document.getElementById('bk-em-name').value = u.EmergencyContactName || '';
       document.getElementById('bk-em-phone').value = u.EmergencyContactPhone || '';
       nikAutoFilled = true;
@@ -1094,6 +1237,9 @@
           UserName: document.getElementById('bk-name').value,
           UserNumber: document.getElementById('bk-phone').value,
           UserNationalID: document.getElementById('bk-nik').value,
+          Province: document.getElementById('bk-province').value,
+          City: document.getElementById('bk-city').value,
+          AddressDetail: document.getElementById('bk-address').value,
           EmergencyContactName: document.getElementById('bk-em-name').value,
           EmergencyContactPhone: document.getElementById('bk-em-phone').value,
           StartDate: start,
@@ -1139,7 +1285,7 @@
       let list = state.tenants.filter((t) => {
         if (state.tenantFilter !== 'all' && t.RentStatus !== state.tenantFilter) return false;
         if (q) {
-          const hay = `${t.UserName} kamar ${t.RoomNumber} ${t.Origin} ${t.UserNumber} ${t.BillingCycle} ${t.EmergencyContactName}`.toLowerCase();
+          const hay = `${t.UserName} kamar ${t.RoomNumber} ${t.Province} ${t.City} ${t.AddressDetail} ${t.UserNumber} ${t.BillingCycle} ${t.EmergencyContactName}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1167,7 +1313,8 @@
             <div class="flex items-start justify-between gap-2">
               <div>
                 <div class="text-sm font-bold text-stone-950">${esc(t.UserName)}</div>
-                <div class="text-stone-500">${esc(t.Origin)}</div>
+                <div class="text-stone-600 text-[11px] font-medium">${esc(t.City || '-')}${t.Province && t.Province !== '-' ? ', ' + esc(t.Province) : ''}</div>
+                ${t.AddressDetail && t.AddressDetail !== '-' ? `<div class="text-stone-400 text-[11px]">${esc(t.AddressDetail)}</div>` : ''}
               </div>
               <span class="font-mono text-[11px] px-2 py-0.5 border shrink-0 ${badge}">Kamar #${t.RoomNumber} · ${label}</span>
             </div>
@@ -1208,6 +1355,11 @@
       document.getElementById('et-rate').value = t.MonthlyRate;
       document.getElementById('et-dueday').value = t.DueDay;
       document.getElementById('et-phone').value = t.UserNumber;
+      const etProv = document.getElementById('et-province');
+      etProv.innerHTML = provinceOptionsHtml(t.Province && t.Province !== '-' ? t.Province : '');
+      syncCityDatalist('et-province', 'et-city-list');
+      document.getElementById('et-city').value = t.City && t.City !== '-' ? t.City : '';
+      document.getElementById('et-address').value = t.AddressDetail && t.AddressDetail !== '-' ? t.AddressDetail : '';
       document.getElementById('et-em-name').value = t.EmergencyContactName;
       document.getElementById('et-em-phone').value = t.EmergencyContactPhone;
       document.getElementById('et-err').classList.add('hidden');
@@ -1244,6 +1396,9 @@
           MonthlyRate: document.getElementById('et-rate').value,
           DueDay: document.getElementById('et-dueday').value,
           UserNumber: document.getElementById('et-phone').value,
+          Province: document.getElementById('et-province').value,
+          City: document.getElementById('et-city').value,
+          AddressDetail: document.getElementById('et-address').value,
           EmergencyContactName: document.getElementById('et-em-name').value,
           EmergencyContactPhone: document.getElementById('et-em-phone').value
         })

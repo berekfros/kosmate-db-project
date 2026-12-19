@@ -79,7 +79,7 @@ CANONICAL_NAMES = {
     for k in [
         "OwnerID", "OwnerName", "OwnerNumber", "OwnerEmail",
         "UserID", "UserName", "UserNumber", "UserEmail", "UserNationalID",
-        "Origin", "EmergencyContactName", "EmergencyContactPhone",
+        "Province", "City", "AddressDetail", "EmergencyContactName", "EmergencyContactPhone",
         "FacilityID", "FacilityName", "FacilityDescription",
         "PropertyID", "PropertyName", "Address", "Description", "PropertyStatus",
         "RoomID", "RoomNumber", "Floor", "RoomType", "MonthlyPrice", "RoomStatus",
@@ -459,7 +459,36 @@ class KosmateHandler(BaseHTTPRequestHandler):
                     ORDER BY rm.Floor, rm.RoomNumber
                     """
                 )
+                rf_rows = db.fetchall_dicts(
+                    """
+                    SELECT rf.RoomID, f.FacilityID, f.FacilityName, rf.Conditions, rf.Quality
+                    FROM ROOM_FACILITY rf
+                    JOIN FACILITY f ON rf.FacilityID = f.FacilityID
+                    ORDER BY f.FacilityID
+                    """
+                )
+                rf_map = {}
+                for rf in rf_rows:
+                    rf_map.setdefault(rf["RoomID"], []).append(
+                        {
+                            "FacilityID": rf["FacilityID"],
+                            "FacilityName": rf["FacilityName"],
+                            "Conditions": rf["Conditions"],
+                            "Quality": rf["Quality"],
+                        }
+                    )
+                for r in rows:
+                    r["FacilityList"] = rf_map.get(r["RoomID"], [])
+                    r["Facilities"] = ", ".join(x["FacilityName"] for x in r["FacilityList"])
             self.send_json({"rooms": rows})
+            return
+
+        if path == "/api/facilities":
+            with get_db() as db:
+                rows = db.fetchall_dicts(
+                    "SELECT FacilityID, FacilityName, FacilityDescription FROM FACILITY ORDER BY FacilityID"
+                )
+            self.send_json({"facilities": rows})
             return
 
         if path == "/api/tenants":
@@ -470,7 +499,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         r.RentID, r.RentStatus, r.StartDate, r.EndDate, r.BillingCycle, r.DueDay, r.MonthlyRate, r.DepositAmount,
                         rm.RoomID, rm.RoomNumber, rm.Floor, rm.RoomType,
                         u.UserID, u.UserName, u.UserNumber, u.UserEmail, u.UserNationalID,
-                        u.Origin, u.EmergencyContactName, u.EmergencyContactPhone
+                        u.Province, u.City, u.AddressDetail, u.EmergencyContactName, u.EmergencyContactPhone
                     FROM RENT r
                     JOIN USERS u ON r.UserID = u.UserID
                     JOIN ROOM rm ON r.RoomID = rm.RoomID
@@ -671,7 +700,7 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 user = db.fetchone_dict(
                     """
                     SELECT UserID, UserName, UserNumber, UserEmail, UserNationalID,
-                           Origin, EmergencyContactName, EmergencyContactPhone
+                           Province, City, AddressDetail, EmergencyContactName, EmergencyContactPhone
                     FROM USERS
                     WHERE UserNationalID = ?
                     """,
@@ -776,6 +805,91 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(exc)}, status=400)
             return
 
+        if path == "/api/rooms/facility/add":
+            try:
+                body = self.read_json()
+                room_id = body["RoomID"]
+                fac_name = str(body.get("FacilityName", "")).strip()
+                fac_id = str(body.get("FacilityID", "")).strip()
+                apply_floor = bool(body.get("ApplyToFloor", False))
+                if not fac_id and not fac_name:
+                    raise ValueError("Nama fasilitas tidak boleh kosong.")
+                with get_db() as db:
+                    room = db.fetchone_dict("SELECT RoomID, Floor FROM ROOM WHERE RoomID = ?", (room_id,))
+                    if not room:
+                        raise ValueError("Kamar tidak ditemukan.")
+                    if fac_id:
+                        fac = db.fetchone_dict("SELECT FacilityID, FacilityName FROM FACILITY WHERE FacilityID = ?", (fac_id,))
+                        if not fac:
+                            raise ValueError("Fasilitas tidak ditemukan.")
+                    else:
+                        fac = db.fetchone_dict(
+                            "SELECT FacilityID, FacilityName FROM FACILITY WHERE LOWER(FacilityName) = LOWER(?)",
+                            (fac_name,),
+                        )
+                        if not fac:
+                            new_fid = next_id(db, "FACILITY", "FacilityID", "FAC")
+                            db.execute(
+                                "INSERT INTO FACILITY (FacilityID, FacilityName, FacilityDescription) VALUES (?, ?, ?)",
+                                (new_fid, fac_name, f"Fasilitas {fac_name}"),
+                            )
+                            fac = {"FacilityID": new_fid, "FacilityName": fac_name}
+                    if apply_floor:
+                        target_rooms = [
+                            r["RoomID"]
+                            for r in db.fetchall_dicts("SELECT RoomID FROM ROOM WHERE Floor = ?", (room["Floor"],))
+                        ]
+                    else:
+                        target_rooms = [room_id]
+                    added = 0
+                    for tid in target_rooms:
+                        exists = db.fetchone_dict(
+                            "SELECT RoomID FROM ROOM_FACILITY WHERE RoomID = ? AND FacilityID = ?",
+                            (tid, fac["FacilityID"]),
+                        )
+                        if not exists:
+                            db.execute(
+                                "INSERT INTO ROOM_FACILITY (RoomID, FacilityID, Conditions, Quality) VALUES (?, ?, 'Good', 5)",
+                                (tid, fac["FacilityID"]),
+                            )
+                            added += 1
+                    db.commit()
+                self.send_json(
+                    {"ok": True, "facility": fac, "added": added, "message": f"Tag '{fac['FacilityName']}' ditambahkan ke {added} kamar."},
+                    status=201,
+                )
+            except (*integrity_errors(), KeyError, ValueError) as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/rooms/facility/remove":
+            try:
+                body = self.read_json()
+                room_id = body["RoomID"]
+                fac_id = body["FacilityID"]
+                apply_floor = bool(body.get("ApplyToFloor", False))
+                with get_db() as db:
+                    room = db.fetchone_dict("SELECT RoomID, Floor FROM ROOM WHERE RoomID = ?", (room_id,))
+                    if not room:
+                        raise ValueError("Kamar tidak ditemukan.")
+                    if apply_floor:
+                        target_rooms = [
+                            r["RoomID"]
+                            for r in db.fetchall_dicts("SELECT RoomID FROM ROOM WHERE Floor = ?", (room["Floor"],))
+                        ]
+                    else:
+                        target_rooms = [room_id]
+                    for tid in target_rooms:
+                        db.execute(
+                            "DELETE FROM ROOM_FACILITY WHERE RoomID = ? AND FacilityID = ?",
+                            (tid, fac_id),
+                        )
+                    db.commit()
+                self.send_json({"ok": True, "message": "Tag fasilitas dihapus."})
+            except (*integrity_errors(), KeyError, ValueError) as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
         if path == "/api/rooms/booking":
             try:
                 body = self.read_json()
@@ -822,8 +936,8 @@ class KosmateHandler(BaseHTTPRequestHandler):
                         uid = next_id(db, "USERS", "UserID", "USR")
                         db.execute(
                             """
-                            INSERT INTO USERS (UserID, UserName, UserNumber, UserEmail, UserNationalID, Origin, EmergencyContactName, EmergencyContactPhone)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            INSERT INTO USERS (UserID, UserName, UserNumber, UserEmail, UserNationalID, Province, City, AddressDetail, EmergencyContactName, EmergencyContactPhone)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 uid,
@@ -831,7 +945,9 @@ class KosmateHandler(BaseHTTPRequestHandler):
                                 body["UserNumber"].strip(),
                                 body.get("UserEmail", f"{uid.lower()}@mail.com").strip(),
                                 nik,
-                                body.get("Origin", "Malang").strip() or "Malang",
+                                body.get("Province", "-").strip() or "-",
+                                body.get("City", "-").strip() or "-",
+                                body.get("AddressDetail", "-").strip() or "-",
                                 body["EmergencyContactName"].strip(),
                                 body["EmergencyContactPhone"].strip(),
                             ),
@@ -912,12 +1028,18 @@ class KosmateHandler(BaseHTTPRequestHandler):
                             """
                             UPDATE USERS
                             SET UserNumber = ?,
+                                Province = ?,
+                                City = ?,
+                                AddressDetail = ?,
                                 EmergencyContactName = ?,
                                 EmergencyContactPhone = ?
                             WHERE UserID = ?
                             """,
                             (
                                 body["UserNumber"].strip(),
+                                body.get("Province", "-").strip() or "-",
+                                body.get("City", "-").strip() or "-",
+                                body.get("AddressDetail", "-").strip() or "-",
                                 body["EmergencyContactName"].strip(),
                                 body["EmergencyContactPhone"].strip(),
                                 body["UserID"],

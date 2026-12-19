@@ -11,18 +11,18 @@ INSERT INTO OWNER (OwnerID, OwnerName, OwnerNumber, OwnerEmail) VALUES
 ('OWN01', 'Budi Santoso', '081234567801', 'budi.santoso@kosharmoni.id');
 
 -- 2. USERS (Penghuni aktif, calon penghuni DP, dan alumni)
-INSERT INTO USERS (UserID, UserName, UserNumber, UserEmail, UserNationalID, Origin, EmergencyContactName, EmergencyContactPhone) VALUES
-('USR01', 'Dimas Pratama',      '081355441101', 'dimas.pratama@mail.com',     '3573011205030001', 'Surabaya / Universitas Brawijaya',  'Slamet Pratama (Ayah)',   '081231001101'),
-('USR02', 'Farhan Alamsyah',    '085244557702', 'farhan.alamsyah@mail.com',   '3573010908020002', 'Kediri / BINUS Malang',             'Hendra Alamsyah (Ayah)',  '081231001102'),
-('USR03', 'Rizky Ramadhan',     '085788993303', 'rizky.ramadhan@mail.com',    '3573031507020003', 'Sidoarjo / Universitas Brawijaya',  'Siti Rahma (Ibu)',        '081231001103'),
-('USR04', 'Bagus Setiawan',     '082133445504', 'bagus.setiawan@mail.com',    '3573046103050004', 'Blitar / Polinema',                 'Agus Setiawan (Ayah)',    '081231001104'),
-('USR05', 'Nadia Putri Rahayu', '081266772205', 'nadia.rahayu@mail.com',      '3573024809040005', 'Jakarta / BINUS Malang',            'Dewi Rahayu (Ibu)',       '081231001105'),
-('USR06', 'Kevin Gunawan',      '081977886606', 'kevin.gunawan@mail.com',     '3573052211030006', 'Semarang / Universitas Negeri Mlg', 'Rudi Gunawan (Ayah)',     '081231001106'),
-('USR07', 'Aulia Khairunnisa',  '082144556607', 'aulia.khairunnisa@mail.com', '3573045410040007', 'Jember / Universitas Brawijaya',    'Yusuf Hakim (Ayah)',      '081231001107'),
-('USR08', 'Clara Oktaviani',    '081722338808', 'clara.oktaviani@mail.com',   '3573026107030008', 'Bali / Tech Startup Malang',        'Made Oktaviani (Ibu)',    '081231001108'),
-('USR09', 'Reza Mahendra',      '081899001109', 'reza.mahendra@mail.com',     '3573011402020009', 'Bandung / Remote Engineer',         'Bambang Mahendra (Ayah)', '081231001109'),
-('USR10', 'Putri Wulandari',    '081377665510', 'putri.wulandari@mail.com',   '3573034505040010', 'Tulungagung / BINUS Malang',        'Sri Wulandari (Ibu)',     '081231001110'),
-('USR11', 'Galih Permana',      '081566778811', 'galih.permana@mail.com',     '3573051904030011', 'Madiun / Calon Mahasiswa UB',       'Eko Permana (Ayah)',      '081231001111');
+INSERT INTO USERS (UserID, UserName, UserNumber, UserEmail, UserNationalID, Province, City, AddressDetail, EmergencyContactName, EmergencyContactPhone) VALUES
+('USR01', 'Dimas Pratama',      '081355441101', 'dimas.pratama@mail.com',     '3573011205030001', 'Jawa Timur',   'Kota Surabaya',   'Jl. Dharmahusada No. 14, Kec. Gubeng',     'Slamet Pratama (Ayah)',   '081231001101'),
+('USR02', 'Farhan Alamsyah',    '085244557702', 'farhan.alamsyah@mail.com',   '3573010908020002', 'Jawa Timur',   'Kota Kediri',     'Jl. Dhoho No. 22, Kec. Kota',              'Hendra Alamsyah (Ayah)',  '081231001102'),
+('USR03', 'Rizky Ramadhan',     '085788993303', 'rizky.ramadhan@mail.com',    '3573031507020003', 'Jawa Timur',   'Kab. Sidoarjo',   'Perum Pondok Jati Blok C-5, Kec. Buduran', 'Siti Rahma (Ibu)',        '081231001103'),
+('USR04', 'Bagus Setiawan',     '082133445504', 'bagus.setiawan@mail.com',    '3573046103050004', 'Jawa Timur',   'Kota Blitar',     'Jl. Merdeka No. 88, Kec. Kepanjenkidul',   'Agus Setiawan (Ayah)',    '081231001104'),
+('USR05', 'Nadia Putri Rahayu', '081266772205', 'nadia.rahayu@mail.com',      '3573024809040005', 'DKI Jakarta',  'Jakarta Selatan', 'Jl. Kemang Raya No. 31, RT 04/RW 02',      'Dewi Rahayu (Ibu)',       '081231001105'),
+('USR06', 'Kevin Gunawan',      '081977886606', 'kevin.gunawan@mail.com',     '3573052211030006', 'Jawa Tengah',  'Kota Semarang',   'Jl. Pandanaran No. 50, Kec. Semarang Tengah', 'Rudi Gunawan (Ayah)',  '081231001106'),
+('USR07', 'Aulia Khairunnisa',  '082144556607', 'aulia.khairunnisa@mail.com', '3573045410040007', 'Jawa Timur',   'Kab. Jember',     'Jl. Kalimantan No. 19, Kec. Sumbersari',   'Yusuf Hakim (Ayah)',      '081231001107'),
+('USR08', 'Clara Oktaviani',    '081722338808', 'clara.oktaviani@mail.com',   '3573026107030008', 'Bali',         'Kota Denpasar',   'Jl. Teuku Umar No. 102, Kec. Denpasar Barat', 'Made Oktaviani (Ibu)', '081231001108'),
+('USR09', 'Reza Mahendra',      '081899001109', 'reza.mahendra@mail.com',     '3573011402020009', 'Jawa Barat',   'Kota Bandung',    'Jl. Dago Pakar No. 7, Kec. Cimenyan',      'Bambang Mahendra (Ayah)', '081231001109'),
+('USR10', 'Putri Wulandari',    '081377665510', 'putri.wulandari@mail.com',   '3573034505040010', 'Jawa Timur',   'Kab. Tulungagung','Jl. Pahlawan No. 41, Kec. Kedungwaru',     'Sri Wulandari (Ibu)',     '081231001110'),
+('USR11', 'Galih Permana',      '081566778811', 'galih.permana@mail.com',     '3573051904030011', 'Jawa Timur',   'Kota Madiun',     'Jl. Pahlawan No. 12, Kec. Manguharjo',     'Eko Permana (Ayah)',      '081231001111');
 
 -- 3. FACILITY
 INSERT INTO FACILITY (FacilityID, FacilityName, FacilityDescription) VALUES
@@ -54,16 +54,18 @@ INSERT INTO ROOM (RoomID, PropertyID, RoomNumber, Floor, RoomType, MonthlyPrice,
 ('RM303', 'PRO01', 303, 3, 'VIP',      2400000.00, 'Occupied'),
 ('RM304', 'PRO01', 304, 3, 'VIP',      2600000.00, 'Maintenance');
 
--- 6. ROOM_FACILITY
+-- 6. ROOM_FACILITY (Seragam per lantai: Lt.1 = 6 fasilitas, Lt.2 = 7 fasilitas, Lt.3 = 7 fasilitas)
 INSERT INTO ROOM_FACILITY (RoomID, FacilityID, Conditions, Quality) VALUES
+-- Lantai 1 (Standard: AC, Kasur, Meja Belajar, Kursi, Lemari Pakaian, Wi-Fi)
 ('RM101', 'FAC01', 'Good', 5), ('RM101', 'FAC02', 'Good', 5), ('RM101', 'FAC03', 'Good', 4),
 ('RM101', 'FAC04', 'Good', 4), ('RM101', 'FAC05', 'Good', 4), ('RM101', 'FAC07', 'Good', 5),
 ('RM102', 'FAC01', 'Good', 4), ('RM102', 'FAC02', 'Good', 5), ('RM102', 'FAC03', 'Good', 4),
-('RM102', 'FAC04', 'Good', 4), ('RM102', 'FAC07', 'Good', 5),
-('RM103', 'FAC02', 'Fair', 4), ('RM103', 'FAC03', 'Fair', 3), ('RM103', 'FAC04', 'Good', 4),
-('RM103', 'FAC05', 'Fair', 3), ('RM103', 'FAC07', 'Good', 4),
+('RM102', 'FAC04', 'Good', 4), ('RM102', 'FAC05', 'Good', 4), ('RM102', 'FAC07', 'Good', 5),
+('RM103', 'FAC01', 'Good', 4), ('RM103', 'FAC02', 'Fair', 4), ('RM103', 'FAC03', 'Fair', 3),
+('RM103', 'FAC04', 'Good', 4), ('RM103', 'FAC05', 'Fair', 3), ('RM103', 'FAC07', 'Good', 4),
 ('RM104', 'FAC01', 'Good', 5), ('RM104', 'FAC02', 'Good', 5), ('RM104', 'FAC03', 'Good', 5),
 ('RM104', 'FAC04', 'Good', 5), ('RM104', 'FAC05', 'Good', 5), ('RM104', 'FAC07', 'Good', 5),
+-- Lantai 2 (Deluxe: semua 7 fasilitas)
 ('RM201', 'FAC01', 'Good', 5), ('RM201', 'FAC02', 'Good', 5), ('RM201', 'FAC03', 'Good', 5),
 ('RM201', 'FAC04', 'Good', 5), ('RM201', 'FAC05', 'Good', 5), ('RM201', 'FAC06', 'Good', 5),
 ('RM201', 'FAC07', 'Good', 5),
@@ -76,6 +78,7 @@ INSERT INTO ROOM_FACILITY (RoomID, FacilityID, Conditions, Quality) VALUES
 ('RM204', 'FAC01', 'Good', 5), ('RM204', 'FAC02', 'Good', 5), ('RM204', 'FAC03', 'Good', 5),
 ('RM204', 'FAC04', 'Good', 5), ('RM204', 'FAC05', 'Good', 5), ('RM204', 'FAC06', 'Good', 5),
 ('RM204', 'FAC07', 'Good', 5),
+-- Lantai 3 (VIP: semua 7 fasilitas; RM304 AC sedang perbaikan)
 ('RM301', 'FAC01', 'Good', 5), ('RM301', 'FAC02', 'Good', 5), ('RM301', 'FAC03', 'Good', 5),
 ('RM301', 'FAC04', 'Good', 5), ('RM301', 'FAC05', 'Good', 5), ('RM301', 'FAC06', 'Good', 5),
 ('RM301', 'FAC07', 'Good', 5),
@@ -85,7 +88,8 @@ INSERT INTO ROOM_FACILITY (RoomID, FacilityID, Conditions, Quality) VALUES
 ('RM303', 'FAC01', 'Good', 5), ('RM303', 'FAC02', 'Good', 5), ('RM303', 'FAC03', 'Good', 5),
 ('RM303', 'FAC04', 'Good', 4), ('RM303', 'FAC05', 'Good', 5), ('RM303', 'FAC06', 'Good', 5),
 ('RM303', 'FAC07', 'Good', 5),
-('RM304', 'FAC01', 'Damaged', 2), ('RM304', 'FAC02', 'Good', 5), ('RM304', 'FAC06', 'Good', 5),
+('RM304', 'FAC01', 'Damaged', 2), ('RM304', 'FAC02', 'Good', 5), ('RM304', 'FAC03', 'Good', 5),
+('RM304', 'FAC04', 'Good', 5), ('RM304', 'FAC05', 'Good', 5), ('RM304', 'FAC06', 'Good', 5),
 ('RM304', 'FAC07', 'Good', 5);
 
 -- 7. RENT (2 Alumni/Completed, 8 Active, 1 Booked DP)
