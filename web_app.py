@@ -978,6 +978,21 @@ class KosmateHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": str(exc)}, status=400)
             return
 
+        if path == "/api/announcements/delete":
+            try:
+                body = self.read_json()
+                ann_id = body["AnnouncementID"]
+                with get_db() as db:
+                    db.execute(
+                        "DELETE FROM ANNOUNCEMENT WHERE AnnouncementID = ?",
+                        (ann_id,),
+                    )
+                    db.commit()
+                self.send_json({"ok": True, "message": f"Pengumuman {ann_id} dihapus."})
+            except (*integrity_errors(), KeyError) as exc:
+                self.send_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
         if path == "/api/expenses":
             try:
                 body = self.read_json()
