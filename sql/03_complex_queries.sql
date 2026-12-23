@@ -1,16 +1,6 @@
--- =============================================================================
--- KOSMATE (Kos Harmoni Malang) - Complex Analytical Queries
--- 100% ANSI SQL compatible with PostgreSQL 14+ and SQLite 3
--- Demonstrates JOIN + CTE / Subquery + Aggregate & Window Functions
--- =============================================================================
+-- KOSMATE (Kos Harmoni Malang) - Complex Queries (ANSI SQL)
 
--- -----------------------------------------------------------------------------
--- QUERY 1 (Primary Complex Query):
--- Room Revenue Leaderboard, Maintenance Cost & Net Contribution Share
--- Combines: Multi-table JOINs, Two CTEs (RoomFinancials & RoomRepairCosts),
---           Aggregates (COUNT, SUM, MAX), and Window Functions
---           (RANK() OVER, SUM() OVER for revenue share %).
--- -----------------------------------------------------------------------------
+-- Query 1: Room revenue leaderboard, maintenance cost & net contribution share
 WITH RoomFinancials AS (
     SELECT
         rm.RoomID,
@@ -58,12 +48,7 @@ LEFT JOIN RoomRepairCosts rc ON rf.RoomID = rc.RoomID
 ORDER BY "RevenueRank", rf.RoomNumber;
 
 
--- -----------------------------------------------------------------------------
--- QUERY 2:
--- Floor Pricing Tier & Facility Quality Benchmark
--- Combines: JOIN, Scalar Subquery (overall kos avg price), Aggregates,
---           and Partitioned Window Functions (AVG() OVER, DENSE_RANK() OVER).
--- -----------------------------------------------------------------------------
+-- Query 2: Floor pricing tier & facility quality benchmark
 SELECT
     rm.Floor AS "Floor",
     rm.RoomID AS "RoomID",
@@ -86,12 +71,7 @@ GROUP BY rm.Floor, rm.RoomID, rm.RoomNumber, rm.RoomType, rm.RoomStatus, rm.Mont
 ORDER BY rm.Floor, "FloorPriceRank", rm.RoomNumber;
 
 
--- -----------------------------------------------------------------------------
--- QUERY 3:
--- Tenant Billing Ledger with Running Cumulative Paid
--- Combines: Multi-table JOINs, CTE, and Running Window Function
---           (SUM() OVER PARTITION BY RentID ORDER BY PaymentPeriod).
--- -----------------------------------------------------------------------------
+-- Query 3: Tenant billing ledger with running cumulative paid
 WITH BillingLedger AS (
     SELECT
         r.RentID,

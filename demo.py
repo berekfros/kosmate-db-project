@@ -36,7 +36,7 @@ def main():
     conn.execute("PRAGMA foreign_keys = ON;")
     cur = conn.cursor()
 
-    print("=== 1. EXECUTING DDL (01_ddl.sql) ===")
+    print("1. Executing DDL (01_ddl.sql)")
     ddl_sql = (SQL_DIR / "01_ddl.sql").read_text(encoding="utf-8")
     cur.executescript(ddl_sql)
     tables = [
@@ -47,14 +47,14 @@ def main():
     ]
     print(f"Created {len(tables)} tables: {', '.join(tables)}\n")
 
-    print("=== 2. EXECUTING SEED DML (02_dml_seed.sql) ===")
+    print("2. Executing Seed DML (02_dml_seed.sql)")
     dml_sql = (SQL_DIR / "02_dml_seed.sql").read_text(encoding="utf-8")
     cur.executescript(dml_sql)
     counts = [(t, cur.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]) for t in tables]
     print_table(["Table Name", "Row Count"], counts)
     print()
 
-    print("=== 3. INTEGRITY CONSTRAINT VERIFICATION TESTS ===")
+    print("3. Integrity Constraint Tests")
     constraint_tests = [
         (
             "UNIQUE constraint (duplicate OwnerEmail)",
@@ -76,12 +76,12 @@ def main():
     for label, stmt in constraint_tests:
         try:
             cur.execute(stmt)
-            print(f"[FAIL] {label} was unexpectedly allowed!")
+            print(f"[FAIL] {label} was allowed")
         except sqlite3.IntegrityError as exc:
-            print(f"[PASS] {label} -> Rejected as expected: {exc}")
+            print(f"[PASS] {label} -> Rejected: {exc}")
     print()
 
-    print("=== 4. COMPLEX ANALYTICAL QUERIES (03_complex_queries.sql) ===")
+    print("4. Complex Analytical Queries (03_complex_queries.sql)")
     raw_queries = (SQL_DIR / "03_complex_queries.sql").read_text(encoding="utf-8")
     statements = [s.strip() for s in raw_queries.split(";") if s.strip()]
     titles = [
@@ -90,7 +90,7 @@ def main():
         "QUERY 3: Tenant Payment Ledger with Running Cumulative Total (JOIN + CTE + Running Window SUM)",
     ]
     for title, stmt in zip(titles, statements):
-        print(f"\n--- {title} ---")
+        print(f"\n{title}")
         cur.execute(stmt)
         headers = [desc[0] for desc in cur.description]
         rows = cur.fetchall()

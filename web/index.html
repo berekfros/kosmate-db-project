@@ -121,9 +121,7 @@
     <main class="flex-1 min-w-0">
       <div class="max-w-5xl mx-auto px-4 sm:px-9 py-6 sm:py-8">
 
-        <!-- =============================================================== -->
-        <!-- 1. BERANDA (RINGKASAN HARI INI - TANPA TABEL RIBET)             -->
-        <!-- =============================================================== -->
+        <!-- 1. Beranda -->
         <section id="tab-home" class="space-y-6">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Beranda</h1>
@@ -205,9 +203,7 @@
           </div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- 2. DENAH KAMAR (VISUAL GRID + STATUS WARNA + BOOKING DP)        -->
-        <!-- =============================================================== -->
+        <!-- 2. Denah Kamar -->
         <section id="tab-rooms" class="hidden space-y-6">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Denah Kamar</h1>
@@ -230,9 +226,7 @@
           </div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- 3. DATA PENGHUNI (AKTIF, BOOKING, ALUMNI + KONTAK DARURAT)      -->
-        <!-- =============================================================== -->
+        <!-- 3. Data Penghuni -->
         <section id="tab-tenants" class="hidden space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Data Penghuni</h1>
@@ -259,9 +253,7 @@
           <div id="tenant-cards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- 4. TAGIHAN & PEMBAYARAN (LUNAS / VERIFIKASI / NUNGGAK + ADD-ON) -->
-        <!-- =============================================================== -->
+        <!-- 4. Tagihan & Pembayaran -->
         <section id="tab-payments" class="hidden space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Tagihan &amp; Pembayaran</h1>
@@ -366,9 +358,7 @@
           <div id="payment-pagination" class="flex items-center justify-between text-xs text-stone-500 font-mono"></div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- 5. PERBAIKAN & KELUHAN (TICKETING)                              -->
-        <!-- =============================================================== -->
+        <!-- 5. Perbaikan & Keluhan -->
         <section id="tab-tickets" class="hidden space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Perbaikan &amp; Keluhan</h1>
@@ -377,7 +367,7 @@
             </button>
           </div>
 
-          <!-- Collapsible New Complaint Form (Mobile-Friendly, Zero Clutter) -->
+          <!-- Collapsible new complaint form -->
           <div id="ticket-form-wrap" class="hidden bg-white border border-ivory-200 border-t-2 border-t-amber-500 p-5 space-y-3 shadow-[0_2px_10px_rgba(15,12,10,0.04)]">
             <div class="flex items-center justify-between">
               <h2 class="text-xs font-bold uppercase tracking-wider text-stone-900 flex items-center gap-2">
@@ -419,9 +409,7 @@
           <div class="space-y-3" id="ticket-list"></div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- 6. PENGUMUMAN & BROADCAST                                       -->
-        <!-- =============================================================== -->
+        <!-- 6. Pengumuman -->
         <section id="tab-announcements" class="hidden space-y-6">
           <h1 class="text-2xl font-bold tracking-tight text-stone-950">Pengumuman</h1>
 
@@ -475,9 +463,7 @@
           </div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- 7. LAPORAN KEUANGAN SEDERHANA                                   -->
-        <!-- =============================================================== -->
+        <!-- 7. Keuangan -->
         <section id="tab-finance" class="hidden space-y-6">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-2xl font-bold tracking-tight text-stone-950">Keuangan</h1>
@@ -551,9 +537,7 @@
           </div>
         </section>
 
-        <!-- =============================================================== -->
-        <!-- PANEL DB (TERPISAH DI FOOTER KHUSUS DEMO DOSEN)                 -->
-        <!-- =============================================================== -->
+        <!-- Panel DB -->
         <section id="tab-database" class="hidden space-y-6">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 flex-wrap">
@@ -619,7 +603,7 @@
     </main>
   </div>
 
-  <!-- EDIT TENANT CONTRACT MODAL (UBAH BULANAN <-> TAHUNAN & DETAIL) -->
+  <!-- Edit tenant contract modal -->
   <div id="edit-tenant-modal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
     <div class="bg-white border border-ivory-200 border-t-4 border-t-amber-500 max-w-md w-full p-5 space-y-4 shadow-2xl text-xs">
       <div class="flex items-center justify-between border-b border-ivory-200 pb-3">
@@ -700,7 +684,7 @@
     </div>
   </div>
 
-  <!-- DIGITAL RECEIPT MODAL (KUITANSI) -->
+  <!-- Digital receipt modal -->
   <div id="receipt-modal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
     <div class="bg-white border border-ivory-200 border-t-4 border-t-amber-500 max-w-md w-full p-6 space-y-4 shadow-2xl">
       <div class="flex items-start justify-between border-b border-ivory-200 pb-3">
@@ -805,7 +789,7 @@
       btn.addEventListener('click', () => goTab(btn.getAttribute('data-tab')));
     });
 
-    /* ================= 1. BERANDA ================= */
+    // Beranda
     async function loadDashboard() {
       const d = await (await fetch('/api/dashboard')).json();
       state.today = d.today || '';
@@ -878,7 +862,7 @@
         : '<div class="py-4 text-xs text-stone-500">Tidak ada keluhan perbaikan aktif.</div>';
     }
 
-    /* ================= 2. DENAH KAMAR ================= */
+    // Denah kamar
     const ROOM_STYLE = {
       Available:   { card: 'bg-emerald-50 border-emerald-400 text-emerald-950', dot: 'bg-emerald-500', label: 'Kosong' },
       Occupied:    { card: 'bg-rose-50 border-rose-300 text-rose-950',          dot: 'bg-rose-600',    label: 'Terisi' },
@@ -886,7 +870,7 @@
       Booked:      { card: 'bg-sky-50 border-sky-400 text-sky-950',             dot: 'bg-sky-500',     label: 'Booking DP' }
     };
 
-    /* ================= REFERENSI PROVINSI & KOTA ================= */
+    // Referensi provinsi & kota
     const ID_REGIONS = {
       'Aceh': ['Kota Banda Aceh', 'Kota Lhokseumawe', 'Kab. Aceh Besar'],
       'Sumatera Utara': ['Kota Medan', 'Kota Binjai', 'Kota Pematangsiantar', 'Kab. Deli Serdang'],
@@ -1363,7 +1347,7 @@
       }
     }
 
-    /* ================= 3. PENGHUNI ================= */
+    // Penghuni
     async function loadTenants() {
       const data = await (await fetch('/api/tenants')).json();
       state.tenants = data.tenants;
@@ -1558,7 +1542,7 @@
       renderTenants();
     });
 
-    /* ================= 4. TAGIHAN & BAYAR ================= */
+    // Tagihan & bayar
     function togglePaymentForm(force) {
       const wrap = document.getElementById('payment-form-wrap');
       const show = typeof force === 'boolean' ? force : wrap.classList.contains('hidden');
@@ -1810,7 +1794,7 @@
       if (res.ok) await refreshCore();
     });
 
-    /* ================= 5. PERBAIKAN ================= */
+    // Perbaikan
     function toggleTicketForm(force) {
       const wrap = document.getElementById('ticket-form-wrap');
       const show = typeof force === 'boolean' ? force : wrap.classList.contains('hidden');
@@ -1986,7 +1970,7 @@
       }
     });
 
-    /* ================= 6. PENGUMUMAN ================= */
+    // Pengumuman
     async function loadAnnouncements() {
       const data = await (await fetch('/api/announcements')).json();
       state.announcements = data.announcements;
@@ -2092,7 +2076,7 @@
       await loadAnnouncements();
     });
 
-    /* ================= 7. KEUANGAN ================= */
+    // Keuangan
     async function loadFinance() {
       const f = await (await fetch('/api/finance')).json();
       document.getElementById('fin-income').textContent = fmtIDR(f.income_month);
@@ -2166,7 +2150,7 @@
       await loadFinance();
     });
 
-    /* ================= 8. PANEL DATABASE (DEMO DOSEN) ================= */
+    // Panel database
     function renderRawTable(columns, rows) {
       if (!rows.length) return '<p class="text-xs font-mono text-stone-500 py-3">Kosong.</p>';
       const th = columns.map((c) => `<th class="py-2 px-2.5 whitespace-nowrap">${esc(c)}</th>`).join('');

@@ -1,10 +1,4 @@
--- =============================================================================
 -- KOSMATE (Kos Harmoni Malang) - Seed Data (DML)
--- 1 Owner, 1 Boarding House (3 Floors, 12 Rooms: 8 Occupied, 2 Available,
--- 1 Booked/DP, 1 Maintenance), 11 Tenants (1 Alumni, 1 Booked, 9 Active/Past),
--- Realistic current-month billing (Paid, Pending Verification, Overdue),
--- Maintenance Tickets, Operational Expenses, Announcements, and Reviews.
--- =============================================================================
 
 -- 1. OWNER
 INSERT INTO OWNER (OwnerID, OwnerName, OwnerNumber, OwnerEmail) VALUES
@@ -106,7 +100,7 @@ INSERT INTO RENT (RentID, RoomID, UserID, StartDate, EndDate, BillingCycle, DueD
 ('REN10', 'RM302', 'USR09', '2026-07-01', '2027-06-30', 'Tahunan', 5, 2800000.00, 2800000.00, 'Active'),
 ('REN11', 'RM303', 'USR10', '2026-08-01', '2027-01-31', 'Bulanan', 5, 2400000.00, 2400000.00, 'Active');
 
--- 8. PAYMENT (Riwayat bulan lalu + tagihan bulan Desember 2026: Lunas, Pending Verifikasi, & Overdue!)
+-- 8. PAYMENT (riwayat & tagihan Desember 2026)
 INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, DueDate, PaymentDate, Amount, AddonAmount, AddonNote, PaymentMethod, PaymentStatus) VALUES
 -- Historical Paid (Nov 2026 & earlier)
 ('PAY01', 'REN01', '2026-06-01', '2026-06-05', '2026-06-03', 1450000.00,      0.00, '-',                   'Transfer', 'Paid'),
@@ -119,7 +113,7 @@ INSERT INTO PAYMENT (PaymentID, RentID, PaymentPeriod, DueDate, PaymentDate, Amo
 ('PAY08', 'REN09', '2026-11-01', '2026-11-05', '2026-11-02', 2600000.00,      0.00, '-',                   'Transfer', 'Paid'),
 ('PAY09', 'REN10', '2026-11-01', '2026-11-05', '2026-11-01', 2800000.00,      0.00, '-',                   'Transfer', 'Paid'),
 ('PAY10', 'REN11', '2026-11-01', '2026-11-05', '2026-11-05', 2400000.00,      0.00, '-',                   'E-Wallet', 'Paid'),
--- Current Month (Desember 2026): 5 Paid, 1 Pending Verification, 2 Overdue!
+-- Current month (Desember 2026): 5 paid, 1 pending verification, 2 overdue
 ('PAY11', 'REN02', '2026-12-01', '2026-12-05', '2026-12-04', 1500000.00,      0.00, '-',                   'Transfer', 'Paid'),
 ('PAY12', 'REN06', '2026-12-01', '2026-12-05', '2026-12-02', 1900000.00,  75000.00, 'Tambahan kulkas mini','Transfer', 'Paid'),
 ('PAY13', 'REN09', '2026-12-01', '2026-12-05', '2026-12-03', 2600000.00,      0.00, '-',                   'Transfer', 'Paid'),

@@ -472,7 +472,6 @@ def ensure_pg_database(dsn):
             with admin_conn.cursor() as cur:
                 safe_name = db_name.replace('"', '""')
                 cur.execute(f'CREATE DATABASE "{safe_name}"')
-                print(f"[KOSMATE] PostgreSQL database '{db_name}' tidak ditemukan -> otomatis dibuat!")
         finally:
             admin_conn.close()
         return True
@@ -490,7 +489,7 @@ def detect_engine():
                 return
         except Exception as exc:
             if os.environ.get("DATABASE_URL"):
-                print(f"[KOSMATE] Gagal konek PostgreSQL ({exc}) -> fallback sementara ke SQLite 3.")
+                print(f"PostgreSQL connection failed ({exc}), falling back to SQLite.")
     DB_ENGINE = "sqlite"
     PG_DSN = None
 
@@ -551,10 +550,8 @@ def init_db(force_reset=False):
                 db.execute_script((SQL_DIR / "01_ddl.sql").read_text(encoding="utf-8"))
                 db.execute_script((SQL_DIR / "02_dml_seed.sql").read_text(encoding="utf-8"))
                 db.commit()
-                print("[KOSMATE] PostgreSQL schema (12 tabel) & seed data siap!")
             else:
                 ensure_billing_columns(db)
-                print("[KOSMATE] Menggunakan database PostgreSQL yang sudah ada.")
         return
 
     if force_reset and DB_PATH.exists():
@@ -1713,12 +1710,11 @@ def main():
     init_db(force_reset=False)
     host, port = "127.0.0.1", 8000
     server = ThreadingHTTPServer((host, port), KosmateHandler)
-    print(f"KOSMATE (Kos Harmoni Malang) running at http://{host}:{port}")
+    print(f"KOSMATE running at http://{host}:{port}")
     if DB_ENGINE == "postgres":
-        print(f"Active Engine: PostgreSQL ({PG_DSN.split('@')[-1]})")
+        print(f"Database: PostgreSQL ({PG_DSN.split('@')[-1]})")
     else:
-        print(f"Active Engine: SQLite 3 fallback ({DB_PATH})")
-        print("Tip: Install/start PostgreSQL or set DATABASE_URL in .env to switch automatically to PostgreSQL.")
+        print(f"Database: SQLite ({DB_PATH})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

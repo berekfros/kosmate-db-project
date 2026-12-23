@@ -1,10 +1,4 @@
--- =============================================================================
--- KOSMATE (Kos Management System - Kos Harmoni Malang)
--- Data Definition Language (DDL) — 3NF & BCNF Verified
--- Supports all Bapak Kost operational needs: Rooms/Booking, Tenants/Emergency
--- Contacts, Payments/Add-ons/Verification, Maintenance Tickets, Announcements,
--- Operational Expenses, and Tenant Reviews.
--- =============================================================================
+-- KOSMATE (Kos Harmoni Malang) - DDL (3NF & BCNF)
 
 DROP TABLE IF EXISTS ANNOUNCEMENT;
 DROP TABLE IF EXISTS EXPENSE;
@@ -19,7 +13,7 @@ DROP TABLE IF EXISTS FACILITY;
 DROP TABLE IF EXISTS USERS;
 DROP TABLE IF EXISTS OWNER;
 
--- 1. OWNER: Pemilik kost
+-- 1. OWNER
 CREATE TABLE OWNER (
     OwnerID     CHAR(5)      PRIMARY KEY,
     OwnerName   VARCHAR(50)  NOT NULL,
@@ -31,7 +25,7 @@ CREATE TABLE OWNER (
     CONSTRAINT ck_owner_email  CHECK (OwnerEmail LIKE '%@%.%')
 );
 
--- 2. USERS: Data penghuni (termasuk asal kampus/kerja & kontak darurat ortu/wali)
+-- 2. USERS (penghuni, asal kampus/kerja, kontak darurat)
 CREATE TABLE USERS (
     UserID                CHAR(5)      PRIMARY KEY,
     UserName              VARCHAR(60)  NOT NULL,
@@ -50,7 +44,7 @@ CREATE TABLE USERS (
     CONSTRAINT ck_users_nik_len     CHECK (LENGTH(UserNationalID) = 16)
 );
 
--- 3. FACILITY: Katalog master fasilitas kamar
+-- 3. FACILITY
 CREATE TABLE FACILITY (
     FacilityID          CHAR(5)      PRIMARY KEY,
     FacilityName        VARCHAR(50)  NOT NULL,
@@ -59,7 +53,7 @@ CREATE TABLE FACILITY (
     CONSTRAINT uq_facility_name UNIQUE (FacilityName)
 );
 
--- 4. PROPERTY: Profil 1 bangunan kost (Kos Harmoni Malang)
+-- 4. PROPERTY
 CREATE TABLE PROPERTY (
     PropertyID     CHAR(5)      PRIMARY KEY,
     OwnerID        CHAR(5)      NOT NULL,
@@ -75,7 +69,7 @@ CREATE TABLE PROPERTY (
     CONSTRAINT ck_property_status CHECK (PropertyStatus IN ('ACTIVE', 'INACTIVE', 'RENOVATION'))
 );
 
--- 5. ROOM: Kamar kost (Available, Occupied, Maintenance, Booked)
+-- 5. ROOM (Available, Occupied, Maintenance, Booked)
 CREATE TABLE ROOM (
     RoomID       CHAR(5)        PRIMARY KEY,
     PropertyID   CHAR(5)        NOT NULL,
@@ -96,7 +90,7 @@ CREATE TABLE ROOM (
     CONSTRAINT ck_room_status          CHECK (RoomStatus IN ('Available', 'Occupied', 'Maintenance', 'Booked'))
 );
 
--- 6. ROOM_FACILITY: Relasi M:N kamar & fasilitas beserta kondisi/kualitas
+-- 6. ROOM_FACILITY (M:N kamar & fasilitas)
 CREATE TABLE ROOM_FACILITY (
     RoomID     CHAR(5)     NOT NULL,
     FacilityID CHAR(5)     NOT NULL,
@@ -117,7 +111,7 @@ CREATE TABLE ROOM_FACILITY (
     CONSTRAINT ck_rf_quality    CHECK (Quality BETWEEN 1 AND 5)
 );
 
--- 7. RENT: Kontrak sewa & booking DP calon penghuni (Active, Booked, Completed, Cancelled)
+-- 7. RENT (Active, Booked, Completed, Cancelled)
 CREATE TABLE RENT (
     RentID        CHAR(5)        PRIMARY KEY,
     RoomID        CHAR(5)        NOT NULL,
@@ -148,7 +142,7 @@ CREATE TABLE RENT (
     CONSTRAINT ck_rent_status  CHECK (RentStatus IN ('Active', 'Booked', 'Completed', 'Cancelled'))
 );
 
--- 8. PAYMENT: Tagihan & pembayaran bulanan (termasuk Add-on & Status Verifikasi)
+-- 8. PAYMENT (tagihan, add-on, verifikasi)
 CREATE TABLE PAYMENT (
     PaymentID     CHAR(5)        PRIMARY KEY,
     RentID        CHAR(5)        NOT NULL,
@@ -174,7 +168,7 @@ CREATE TABLE PAYMENT (
     CONSTRAINT ck_payment_status CHECK (PaymentStatus IN ('Paid', 'Pending', 'Overdue'))
 );
 
--- 9. MAINTENANCE_TICKET: Laporan kerusakan/keluhan kamar & biaya perbaikan
+-- 9. MAINTENANCE_TICKET
 CREATE TABLE MAINTENANCE_TICKET (
     TicketID     CHAR(5)        PRIMARY KEY,
     RoomID       CHAR(5)        NOT NULL,
@@ -198,7 +192,7 @@ CREATE TABLE MAINTENANCE_TICKET (
     CONSTRAINT ck_ticket_cost   CHECK (RepairCost >= 0)
 );
 
--- 10. EXPENSE: Pengeluaran operasional kost (listrik, PDAM, WiFi, gaji penjaga)
+-- 10. EXPENSE
 CREATE TABLE EXPENSE (
     ExpenseID   CHAR(5)        PRIMARY KEY,
     PropertyID  CHAR(5)        NOT NULL,
@@ -214,7 +208,7 @@ CREATE TABLE EXPENSE (
     CONSTRAINT ck_expense_amount CHECK (Amount > 0)
 );
 
--- 11. ANNOUNCEMENT: Papan pengumuman untuk semua penghuni atau lantai tertentu
+-- 11. ANNOUNCEMENT
 CREATE TABLE ANNOUNCEMENT (
     AnnouncementID CHAR(5)      PRIMARY KEY,
     PropertyID     CHAR(5)      NOT NULL,
@@ -230,7 +224,7 @@ CREATE TABLE ANNOUNCEMENT (
     CONSTRAINT ck_ann_floor CHECK (TargetFloor IS NULL OR TargetFloor >= 1)
 );
 
--- 12. RATE: Ulasan & rating penghuni
+-- 12. RATE
 CREATE TABLE RATE (
     RatingID   CHAR(5)      PRIMARY KEY,
     UserID     CHAR(5)      NOT NULL,
